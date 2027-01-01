@@ -5,7 +5,9 @@
 // Reemplaza google.script.run por llamadas a Apps Script desde GitHub
 (function () {
   const API = 'https://script.google.com/macros/s/AKfycbyTpH6lLZCr7-N98lIG8lME1QGQhYj9hZGCTsWrfV62Rkcf5eM4BboE6vxI7FHX9Ejb_A/exec';
+  const LLAVE = 'api_sesion_' + location.pathname;
   let sesion = {};
+  try { sesion = JSON.parse(sessionStorage.getItem(LLAVE)) || {}; } catch (e) {}
   function runner(ok, mal, dato) {
     return new Proxy({}, { get: (_, n) => {
       if (n === 'withSuccessHandler') return f => runner(f, mal, dato);
@@ -18,6 +20,7 @@
           if (x.error) throw new Error(x.error);
           const v = x.valor;
           if (v && v.sesionNotas && v.docente) sesion = { rut: v.docente.rut, token: v.sesionNotas };
+          try { sessionStorage.setItem(LLAVE, JSON.stringify(sesion)); } catch (e) {}
           return v;
         })
         .then(v => { if (ok) ok(v, dato); }, e => { if (mal) mal(e, dato); else console.error(e); });
