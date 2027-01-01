@@ -1,0 +1,1340 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<script>
+// Reemplaza google.script.run por llamadas a Apps Script desde GitHub
+(function () {
+  const API = 'https://script.google.com/macros/s/AKfycbxgIo1Vt4CgGBsigxoAcLIMXIkBWkY8GTpK33OpmnhZBF2Fj9cEwpnX7R0-40UD5eRA/exec';
+  const LLAVE = 'api_sesion_' + location.pathname;
+  let sesion = {};
+  try { sesion = JSON.parse(sessionStorage.getItem(LLAVE)) || {}; } catch (e) {}
+  function runner(ok, mal, dato) {
+    return new Proxy({}, { get: (_, n) => {
+      if (n === 'withSuccessHandler') return f => runner(f, mal, dato);
+      if (n === 'withFailureHandler') return f => runner(ok, f, dato);
+      if (n === 'withUserObject') return d => runner(ok, mal, d);
+      return (...args) => fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ fn: n, args: args, sesion: sesion }) })
+        .then(x => x.json())
+        .then(x => {
+          if (x.error) throw new Error(x.error);
+          const v = x.valor;
+          if (v && v.sesionApi) sesion = { token: v.sesionApi };
+          if (v && v.sesionNotas && v.docente) sesion = { rut: v.docente.rut, token: v.sesionNotas };
+          try { sessionStorage.setItem(LLAVE, JSON.stringify(sesion)); } catch (e) {}
+          return v;
+        })
+        .then(v => { if (ok) ok(v, dato); }, e => { if (mal) mal(e, dato); else console.error(e); });
+    } });
+  }
+  window.google = { script: { get run() { return runner(); } } };
+})();
+</script>
+
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Portal Estudiantil - Colegio Los Agustinos Talca</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap">
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --navy-1: #0b1630;
+      --navy-2: #0f1f44;
+      --sapphire-1: #102a6b;
+      --sapphire-2: #1d4ed8;
+      --sapphire-3: #2563eb;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Nunito', 'Segoe UI', Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text-main);
+      min-height: 100vh;
+    }
+    button { font-family: inherit; }
+
+    /* Pantallas de carga / error */
+    .estado-pantalla {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: linear-gradient(135deg, var(--sapphire-1) 0%, var(--sapphire-2) 60%, var(--sapphire-3) 100%);
+    }
+    .estado-card {
+      background: #fff;
+      width: 100%;
+      max-width: 440px;
+      padding: 36px 28px;
+      border-radius: 20px;
+      text-align: center;
+      box-shadow: 0 12px 32px rgba(11, 22, 48, 0.25);
+    }
+    .estado-card h2 { margin: 0 0 10px 0; color: var(--sapphire-1); font-size: 22px; font-weight: 800; }
+    .estado-card p { margin: 0 0 22px 0; color: #475569; font-size: 14.5px; line-height: 1.5; }
+    .spinner {
+      width: 42px; height: 42px;
+      border: 4px solid #dbeafe;
+      border-top-color: var(--sapphire-2);
+      border-radius: 50%;
+      animation: girar 0.8s linear infinite;
+      margin: 0 auto 18px auto;
+    }
+    @keyframes girar { to { transform: rotate(360deg); } }
+    .btn-login {
+      width: 100%; padding: 12px 18px;
+      background: linear-gradient(135deg, var(--sapphire-2) 0%, var(--sapphire-3) 100%);
+      color: #fff; border: none; border-radius: 12px;
+      font-size: 14.5px; font-weight: 800; cursor: pointer;
+    }
+
+    /* Estructura Bento */
+    .bento-shell {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      min-height: 100vh;
+    }
+    .bento-sidebar {
+      background: linear-gradient(180deg, var(--navy-1) 0%, var(--navy-2) 100%);
+      color: #fff;
+      padding: 20px 14px;
+      display: flex;
+      flex-direction: column;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+    }
+    .bento-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px 18px 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      margin-bottom: 16px;
+    }
+    .bento-brand-logo {
+      width: 42px; height: 42px; border-radius: 10px; object-fit: contain; background: #fff; padding: 3px;
+    }
+    .bento-brand-text strong { display: block; font-size: 13.5px; line-height: 1.2; }
+    .bento-brand-text span { font-size: 11.5px; color: #93c5fd; }
+
+    .bento-nav { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    .bento-nav-btn {
+      display: flex; align-items: center; gap: 10px;
+      background: transparent; color: #cbd5e1;
+      border: none; border-radius: 12px;
+      padding: 11px 14px; font-size: 14.5px; font-weight: 700;
+      cursor: pointer; text-align: left; transition: all 0.15s;
+    }
+    .bento-nav-btn svg { width: 19px; height: 19px; flex-shrink: 0; }
+    .bento-nav-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+    .bento-nav-btn.active {
+      background: linear-gradient(135deg, var(--sapphire-2) 0%, var(--sapphire-3) 100%);
+      color: #fff; box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+    }
+    .bento-side-badge {
+      margin-left: auto; background: #dc2626; color: #fff;
+      font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+    }
+    .bento-sidebar-footer { padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.08); }
+    .bento-logout-side {
+      width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;
+      background: rgba(255,255,255,0.08); color: #e2e8f0;
+      border: 1px solid rgba(255,255,255,0.14); border-radius: 10px;
+      padding: 10px 12px; font-size: 13.5px; font-weight: 700; cursor: pointer;
+    }
+    .bento-logout-side:hover { background: rgba(255,255,255,0.16); }
+
+    /* Header móvil */
+    .bento-mob-header {
+      display: none;
+      background: var(--navy-1); color: #fff;
+      padding: 12px 16px; align-items: center; justify-content: space-between;
+    }
+    .bento-mob-brand { display: flex; align-items: center; gap: 8px; font-size: 14.5px; }
+    .bento-mob-brand img { width: 30px; height: 30px; border-radius: 8px; background: #fff; object-fit: contain; }
+    .bento-mob-logout {
+      background: rgba(255,255,255,0.15); color: #fff; border: none;
+      border-radius: 8px; padding: 6px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+    }
+
+    /* Main */
+    .bento-main { padding: 22px 26px 40px 26px; max-width: 1280px; width: 100%; margin: 0 auto; }
+
+    /* Hero Banner */
+    .bento-hero {
+      background: linear-gradient(135deg, var(--sapphire-1) 0%, var(--sapphire-2) 55%, var(--sapphire-3) 100%);
+      color: #fff; border-radius: 18px; padding: 24px 26px;
+      display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+      box-shadow: 0 8px 24px rgba(16, 42, 107, 0.14);
+      margin-bottom: 18px;
+    }
+    .bento-hero-name { margin: 0 0 4px 0; font-size: 24px; font-weight: 800; }
+    .bento-hero-rut { margin: 0 0 10px 0; font-size: 13.5px; color: #dbeafe; }
+    .bento-hero-pill {
+      display: inline-block; background: #fff; color: var(--sapphire-1);
+      border-radius: 999px; padding: 5px 14px; font-size: 12.5px; font-weight: 800;
+    }
+    .bento-hero-right { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+    .bento-sem-pill {
+      background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.28);
+      color: #fff; font-weight: 800; font-size: 12.5px;
+      padding: 6px 14px; border-radius: 999px;
+    }
+    .bento-btn-hero {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: #fff; color: var(--sapphire-1);
+      border: none; border-radius: 10px;
+      padding: 7px 14px; font-size: 13px; font-weight: 800; cursor: pointer;
+    }
+    .bento-btn-hero:hover { background: #eff6ff; }
+
+    /* KPIs pastel */
+    .bento-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .bento-kpi {
+      border-radius: 16px; padding: 16px 18px; border: 1px solid var(--border);
+      background: #fff; display: flex; align-items: center; gap: 14px;
+    }
+    .bento-kpi-icon {
+      width: 42px; height: 42px; border-radius: 12px;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+      background: rgba(255,255,255,0.65);
+    }
+    .bento-kpi-icon svg { width: 21px; height: 21px; }
+    .bento-kpi-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .bento-kpi span { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.03em; opacity: 0.85; }
+    .bento-kpi strong { font-size: 24px; font-weight: 900; line-height: 1.1; }
+    .bento-kpi small { font-size: 12px; font-weight: 700; opacity: 0.78; }
+    .bento-kpi.blue { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
+    .bento-kpi.green { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+    .bento-kpi.amber { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+    .bento-kpi.rose { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+
+    /* Barra de alerta pendientes */
+    .bento-alerta-bar {
+      display: none; align-items: center; gap: 10px;
+      background: #fef2f2; border: 1px solid #fecaca; border-left: 4px solid #dc2626;
+      color: #991b1b; padding: 12px 16px; border-radius: 12px;
+      font-size: 13.5px; font-weight: 700; margin-bottom: 16px;
+    }
+
+    /* Vistas */
+    .bento-view { display: none; }
+    .bento-view.active { display: block; }
+    .bento-row-top { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+    .bento-row-bottom { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; }
+    .bento-stack { display: flex; flex-direction: column; gap: 16px; }
+
+    /* Tarjetas */
+    .bento-card {
+      background: #fff; border: 1px solid var(--border);
+      border-radius: 18px; padding: 20px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    .bento-card-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+    }
+    .bento-card-title {
+      margin: 0; font-size: 16px; font-weight: 800; color: var(--text-main);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .bento-card-title svg { width: 19px; height: 19px; color: var(--sapphire-2); }
+    .bento-link-btn {
+      background: #eff6ff; color: var(--sapphire-2); border: 1px solid #dbeafe;
+      border-radius: 8px; padding: 5px 11px; font-size: 12.5px; font-weight: 800; cursor: pointer;
+    }
+    .bento-link-btn:hover { background: #dbeafe; }
+    .bento-pend-eval-badge {
+      background: #fef2f2; color: #dc2626; font-weight: 800; font-size: 12px;
+      padding: 2px 9px; border-radius: 999px; border: 1px solid #fecaca;
+    }
+
+    /* Tarjetas Próximas Evaluaciones (con bloque de fecha estilo calendario) */
+    .eval-row-card {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      margin-bottom: 10px;
+    }
+    .eval-row-card:last-child { margin-bottom: 0; }
+    .eval-date-box {
+      width: 56px;
+      min-width: 56px;
+      border-radius: 12px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      text-align: center;
+      padding: 6px 4px;
+      color: #1e40af;
+      line-height: 1.1;
+    }
+    .eval-date-dow { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.85; }
+    .eval-date-day { font-size: 20px; font-weight: 900; margin: 2px 0; }
+    .eval-date-mon { font-size: 10px; font-weight: 800; text-transform: uppercase; opacity: 0.85; }
+    .eval-info { min-width: 0; flex: 1; }
+    .eval-info strong { display: block; font-size: 14.5px; font-weight: 800; color: var(--text-main); margin-bottom: 2px; }
+    .eval-info span { display: block; font-size: 13px; color: var(--text-muted); }
+
+    /* Tarjetas Evaluaciones Pendientes (diseño completo anterior) */
+    .notif-card-pendiente {
+      background: #fff;
+      border: 1px solid #fecaca;
+      border-left: 4px solid #dc2626;
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-bottom: 10px;
+    }
+    .notif-card-pendiente:last-child { margin-bottom: 0; }
+    .notif-card-pendiente-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      font-weight: 800;
+      color: #b91c1c;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      margin-bottom: 8px;
+    }
+    .notif-badge-eval {
+      background: #fef2f2;
+      color: #dc2626;
+      border: 1px solid #fecaca;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .notif-card-pendiente-title {
+      font-size: 15.5px;
+      font-weight: 800;
+      color: #0f172a;
+      margin-bottom: 12px;
+    }
+    .notif-card-pendiente-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: #475569;
+      padding-top: 10px;
+      border-top: 1px solid #f1f5f9;
+    }
+    .notif-btn-contacto {
+      display: inline-block;
+      background: #fff;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+      border-radius: 9px;
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 800;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .notif-btn-contacto:hover { background: #f8fafc; border-color: #94a3b8; }
+
+    /* Tarjetas de Avisos */
+    .bento-item {
+      padding: 13px 15px; border-radius: 14px; margin-bottom: 10px;
+      border: 1px solid var(--border); background: #f8fafc; font-size: 13.5px;
+    }
+    .bento-item:last-child { margin-bottom: 0; }
+    .bento-item.info { background: #eff6ff; border-color: #bfdbfe; color: #1e3a8a; }
+    .bento-item.destacado {
+      background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; color: #78350f;
+    }
+    .bento-item strong { display: block; margin-bottom: 3px; font-size: 15px; color: #0f172a; }
+    .bento-empty { color: var(--text-muted); font-size: 13.5px; margin: 0; }
+    .bento-chip {
+      display: inline-block; font-size: 11px; font-weight: 800;
+      padding: 3px 9px; border-radius: 999px; margin-top: 8px; margin-right: 5px;
+    }
+    .bento-chip.dest { background: #fef08a; color: #854d0e; }
+    .bento-chip.prio { background: #fed7aa; color: #9a3412; }
+    .bento-chip.gral { background: #fef3c7; color: #92400e; }
+    .bento-item.info .bento-chip.gral { background: #dbeafe; color: #1e40af; }
+
+    /* Tablas */
+    .bento-table-wrap { width: 100%; overflow-x: auto; }
+    .bento-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 500px; }
+    .bento-table thead th {
+      background: #f8fafc; color: var(--text-muted); font-size: 11.5px; font-weight: 800;
+      text-transform: uppercase; letter-spacing: 0.04em; padding: 10px 10px;
+      border-bottom: 1px solid var(--border); text-align: left;
+    }
+    .bento-table td { padding: 10px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+    .bento-table .center { text-align: center; }
+    .bento-table tr.sub-row td:first-child { padding-left: 24px; color: #475569; }
+    .notas-strip { display: flex; flex-wrap: wrap; gap: 5px; }
+    .nota-pill {
+      display: inline-block; min-width: 32px; padding: 2px 8px; border-radius: 999px;
+      background: #eff6ff; color: #1d4ed8; font-weight: 800; font-size: 12px; text-align: center;
+    }
+    .nota-pill.rojo { background: #fef2f2; color: #dc2626; }
+    .nota-pill.pend { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+    .prom-num { font-weight: 900; color: #1d4ed8; }
+    .prom-num.rojo { color: #dc2626; }
+    .bento-obs-box {
+      margin-top: 14px; padding: 12px 14px; border-radius: 12px;
+      background: #f8fafc; border: 1px solid var(--border); font-size: 13.5px;
+    }
+
+    /* Calendario */
+    .bento-cal-header {
+      display: flex; justify-content: space-between; align-items: center;
+      background: linear-gradient(135deg, var(--sapphire-1) 0%, var(--sapphire-2) 100%);
+      color: #fff; padding: 9px 12px; border-radius: 10px; margin-bottom: 10px;
+    }
+    .bento-cal-nav {
+      background: rgba(255,255,255,0.2); border: none; color: #fff;
+      padding: 4px 10px; border-radius: 6px; cursor: pointer; font-weight: 800;
+    }
+    .bento-cal-weekdays {
+      display: grid; grid-template-columns: repeat(7, 1fr); text-align: center;
+      font-size: 11.5px; font-weight: 800; color: var(--text-muted); margin-bottom: 6px;
+    }
+    .bento-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+    .bento-cal-day {
+      min-height: 40px; border: 1px solid var(--border); border-radius: 8px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-size: 12.5px; font-weight: 700; cursor: pointer; background: #fff;
+    }
+    .bento-cal-day.empty { border: none; background: transparent; cursor: default; }
+    .bento-cal-day.hoy { border-color: var(--sapphire-2); box-shadow: inset 0 0 0 1px var(--sapphire-2); }
+    .bento-cal-day.has-ev { background: #dbeafe; border-color: #2563eb; color: #1e40af; }
+    .bento-cal-dot { width: 6px; height: 6px; border-radius: 50%; background: #2563eb; margin-top: 2px; }
+    .bento-cal-detail { margin-top: 12px; font-size: 13px; }
+
+    /* Modal Aviso Destacado (Realce) */
+    .modal-realce-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(11, 22, 48, 0.62);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 10000;
+      backdrop-filter: blur(2px);
+    }
+    .modal-realce-overlay.abierto { display: flex; }
+    .modal-realce-card {
+      position: relative;
+      background: #fff;
+      width: 100%;
+      max-width: 520px;
+      max-height: 88vh;
+      overflow-y: auto;
+      border-radius: 20px;
+      padding: 26px 24px 22px 24px;
+      box-shadow: 0 20px 50px rgba(11, 22, 48, 0.35);
+      border-top: 5px solid #f59e0b;
+    }
+    .modal-realce-close {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+      color: #334155;
+      font-size: 20px;
+      font-weight: 800;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-realce-close:hover { background: #fee2e2; color: #b91c1c; border-color: #fecaca; }
+    .modal-realce-badge {
+      display: inline-block;
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fde68a;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+    .modal-realce-body { display: flex; flex-direction: column; gap: 12px; margin-bottom: 18px; }
+    .modal-realce-item {
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .modal-realce-meta { font-size: 11.5px; font-weight: 700; color: #92400e; margin-bottom: 5px; }
+    .modal-realce-title { font-size: 17px; font-weight: 900; color: #0f172a; margin-bottom: 6px; }
+    .modal-realce-msg { font-size: 14px; color: #334155; line-height: 1.5; }
+    .modal-realce-btn {
+      width: 100%;
+      padding: 12px 18px;
+      background: linear-gradient(135deg, var(--sapphire-2) 0%, var(--sapphire-3) 100%);
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      font-size: 14.5px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .modal-realce-btn:hover { opacity: 0.94; }
+
+    /* Barra inferior móvil */
+    .bento-mob-nav {
+      display: none; position: fixed; bottom: 0; left: 0; right: 0;
+      background: #fff; border-top: 1px solid var(--border);
+      padding: 6px 8px; justify-content: space-around; z-index: 900;
+    }
+    .mob-nav-btn {
+      flex: 1; border: none; background: transparent; color: var(--text-muted);
+      font-size: 11px; font-weight: 700; padding: 6px 4px; border-radius: 10px;
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      cursor: pointer; position: relative;
+    }
+    .mob-nav-btn svg { width: 20px; height: 20px; }
+    .mob-nav-btn.active { color: var(--sapphire-2); background: #eff6ff; }
+    .mob-badge {
+      position: absolute; top: 2px; right: 16%;
+      background: #dc2626; color: #fff; font-size: 10px; font-weight: 800;
+      min-width: 17px; height: 17px; border-radius: 999px;
+      display: inline-flex; align-items: center; justify-content: center; padding: 0 4px;
+    }
+
+    /* Modal inactividad */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55);
+      display: none; align-items: center; justify-content: center; z-index: 1200; padding: 16px;
+    }
+    .modal-box {
+      background: #fff; border-radius: 20px; padding: 26px 24px;
+      max-width: 390px; width: 100%; text-align: center;
+      box-shadow: 0 12px 32px rgba(11, 22, 48, 0.25);
+    }
+
+    @media (max-width: 960px) {
+      .bento-shell { grid-template-columns: 1fr; }
+      .bento-sidebar { display: none; }
+      .bento-mob-header { display: flex; }
+      .bento-mob-nav { display: flex; }
+      .bento-main { padding: 14px 12px 84px 12px; }
+      .bento-row-top, .bento-row-bottom { grid-template-columns: 1fr; }
+      .bento-hero-right { align-items: flex-start; }
+    }
+
+    @media print {
+      .bento-no-print { display: none !important; }
+      .bento-shell { grid-template-columns: 1fr !important; }
+      .bento-main { padding: 0 !important; max-width: none !important; }
+      .bento-card { box-shadow: none !important; break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- PANTALLA DE CARGA -->
+  <div id="loading-screen" class="estado-pantalla">
+    <div class="estado-card">
+      <div class="spinner"></div>
+      <h2>Validando acceso...</h2>
+      <p>Cargando tu Portal Estudiantil del Colegio Los Agustinos Talca.</p>
+    </div>
+  </div>
+
+  <!-- PANTALLA DE ERROR -->
+  <div id="error-screen" class="estado-pantalla" style="display:none;">
+    <div class="estado-card">
+      <h2>🔒 Acceso requerido</h2>
+      <p id="error-screen-msg">Tu sesión ha expirado o el enlace no es válido.</p>
+      <button type="button" class="btn-login" onclick="volverAlLoginHub()">Volver al Portal de Ingreso</button>
+    </div>
+  </div>
+
+  <!-- PORTAL ESTUDIANTE BENTO -->
+  <div id="student-screen" class="bento-est" style="display:none;">
+    <div class="bento-shell">
+
+      <!-- SIDEBAR AZUL MARINO (ESCRITORIO) -->
+      <aside class="bento-sidebar bento-no-print" aria-label="Navegación del estudiante">
+        <div class="bento-brand">
+          <img id="bento-logo-side" class="bento-brand-logo" src="https://lh3.googleusercontent.com/d/11ZqKvo1xGssETOlQU9Lm7QTou7lFjof7" alt="Logo Colegio">
+          <div class="bento-brand-text">
+            <strong>Colegio Los Agustinos Talca</strong>
+            <span>Portal Estudiantil</span>
+          </div>
+        </div>
+
+        <nav class="bento-nav">
+          <button type="button" class="bento-nav-btn active" data-bento-tab="inicio" onclick="cambiarVistaBentoEst('inicio')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
+            <span>Inicio</span>
+          </button>
+
+          <button type="button" class="bento-nav-btn" data-bento-tab="asignaturas" onclick="cambiarVistaBentoEst('asignaturas')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            <span>Asignaturas</span>
+          </button>
+
+          <button type="button" class="bento-nav-btn" data-bento-tab="calendario" onclick="cambiarVistaBentoEst('calendario')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+            <span>Calendario</span>
+          </button>
+
+          <button type="button" class="bento-nav-btn" data-bento-tab="avisos" onclick="cambiarVistaBentoEst('avisos')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span>Avisos</span>
+            <span id="bento-badge-avisos-side" class="bento-side-badge" style="display:none;">0</span>
+          </button>
+        </nav>
+
+        <div class="bento-sidebar-footer">
+          <button type="button" class="bento-logout-side" onclick="cerrarSesionBento()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            Cerrar Sesión
+          </button>
+        </div>
+      </aside>
+
+      <!-- CONTENIDO DERECHO -->
+      <div style="min-width:0; display:flex; flex-direction:column;">
+
+        <header class="bento-mob-header bento-no-print">
+          <div class="bento-mob-brand">
+            <img src="https://lh3.googleusercontent.com/d/11ZqKvo1xGssETOlQU9Lm7QTou7lFjof7" alt="Logo Colegio">
+            <strong>Colegio Los Agustinos</strong>
+          </div>
+          <button type="button" class="bento-mob-logout" onclick="cerrarSesionBento()">Salir</button>
+        </header>
+
+        <main class="bento-main">
+
+          <!-- BANNER AZUL ZAFIRO DEGRADADO -->
+          <section class="bento-hero">
+            <div>
+              <h1 id="bento-est-nombre" class="bento-hero-name">-</h1>
+              <p id="bento-est-rut" class="bento-hero-rut">RUT: -</p>
+              <div id="bento-est-pill-curso" class="bento-hero-pill">-</div>
+            </div>
+            <div class="bento-hero-right">
+              <div id="bento-est-semestre" class="bento-sem-pill">Primer Semestre</div>
+              <div class="bento-no-print">
+                <button type="button" class="bento-btn-hero" onclick="imprimirInformeBento()">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                  Imprimir
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- KPIs PASTEL -->
+          <section id="bento-kpi-grid" class="bento-kpi-grid"></section>
+
+          <!-- BARRA DE ALERTA PENDIENTES -->
+          <div id="bento-alerta-pendiente" class="bento-alerta-bar">
+            <span>⚠️</span>
+            <span id="bento-alerta-pendiente-txt">Tienes evaluaciones pendientes. Comunícate con tu docente a la brevedad para regularizar.</span>
+          </div>
+
+          <!-- VISTA 1: INICIO -->
+          <div id="bento-view-inicio" class="bento-view active">
+            <div class="bento-row-top">
+              <div class="bento-stack">
+                <section class="bento-card">
+                  <div class="bento-card-head">
+                    <h2 class="bento-card-title">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                      Aviso Destacado
+                    </h2>
+                    <button type="button" class="bento-link-btn bento-no-print" onclick="cambiarVistaBentoEst('avisos')">Ver todos</button>
+                  </div>
+                  <div id="bento-aviso-destacado"></div>
+                </section>
+
+                <section class="bento-card">
+                  <div class="bento-card-head">
+                    <h2 class="bento-card-title">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                      Evaluaciones pendientes
+                    </h2>
+                    <span id="bento-count-pend-pill" class="bento-pend-eval-badge">0</span>
+                  </div>
+                  <div id="bento-lista-pendientes"></div>
+                </section>
+              </div>
+
+              <section class="bento-card">
+                <div class="bento-card-head">
+                  <h2 class="bento-card-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                    Próximas evaluaciones
+                  </h2>
+                  <button type="button" class="bento-link-btn bento-no-print" onclick="cambiarVistaBentoEst('calendario')">Ver calendario</button>
+                </div>
+                <div id="bento-evals-semana"></div>
+              </section>
+            </div>
+
+            <div class="bento-row-bottom">
+              <section class="bento-card">
+                <div class="bento-card-head">
+                  <h2 class="bento-card-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                    Informe de Evaluación
+                  </h2>
+                  <button type="button" class="bento-link-btn bento-no-print" onclick="cambiarVistaBentoEst('asignaturas')">Ampliar</button>
+                </div>
+                <div class="bento-table-wrap">
+                  <table class="bento-table">
+                    <thead>
+                      <tr>
+                        <th>Asignatura</th>
+                        <th>Calificaciones</th>
+                        <th class="center">Prom.</th>
+                        <th class="center">Curso</th>
+                      </tr>
+                    </thead>
+                    <tbody id="bento-tbody-informe"></tbody>
+                  </table>
+                </div>
+                <div id="bento-obs-box" class="bento-obs-box" style="display:none;"></div>
+              </section>
+
+              <section class="bento-card">
+                <div class="bento-card-head">
+                  <h2 class="bento-card-title">Calendario</h2>
+                </div>
+                <div class="bento-cal-header">
+                  <button type="button" class="bento-cal-nav" onclick="moverMesBentoEst(-1)">◀</button>
+                  <strong id="bento-cal-titulo">Mes Año</strong>
+                  <button type="button" class="bento-cal-nav" onclick="moverMesBentoEst(1)">▶</button>
+                </div>
+                <div class="bento-cal-weekdays"><div>L</div><div>M</div><div>X</div><div>J</div><div>V</div><div>S</div><div>D</div></div>
+                <div id="bento-cal-grid" class="bento-cal-grid"></div>
+                <div id="bento-cal-detalle-dia" class="bento-cal-detail"></div>
+              </section>
+            </div>
+          </div>
+
+          <!-- VISTA 2: ASIGNATURAS -->
+          <div id="bento-view-asignaturas" class="bento-view">
+            <section class="bento-card">
+              <div class="bento-card-head">
+                <h2 class="bento-card-title">Detalle por Asignatura y Docente</h2>
+                <button type="button" class="bento-link-btn bento-no-print" onclick="imprimirInformeBento()">Imprimir Informe</button>
+              </div>
+              <div class="bento-table-wrap">
+                <table class="bento-table">
+                  <thead>
+                    <tr>
+                      <th>Asignatura</th>
+                      <th>Calificaciones</th>
+                      <th class="center">Prom.</th>
+                      <th class="center">Curso</th>
+                      <th>Docente</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bento-tbody-informe-full"></tbody>
+                </table>
+              </div>
+              <div id="bento-obs-box-full" class="bento-obs-box" style="display:none;"></div>
+            </section>
+          </div>
+
+          <!-- VISTA 3: CALENDARIO COMPLETO -->
+          <div id="bento-view-calendario" class="bento-view">
+            <div class="bento-row-bottom">
+              <section class="bento-card">
+                <div class="bento-cal-header">
+                  <button type="button" class="bento-cal-nav" onclick="moverMesBentoEst(-1)">◀</button>
+                  <strong id="bento-cal-titulo-full">Mes Año</strong>
+                  <button type="button" class="bento-cal-nav" onclick="moverMesBentoEst(1)">▶</button>
+                </div>
+                <div class="bento-cal-weekdays"><div>Lun</div><div>Mar</div><div>Mié</div><div>Jue</div><div>Vie</div><div>Sáb</div><div>Dom</div></div>
+                <div id="bento-cal-grid-full" class="bento-cal-grid"></div>
+                <div id="bento-cal-detalle-dia-full" class="bento-cal-detail"></div>
+              </section>
+
+              <section class="bento-card">
+                <div class="bento-card-head">
+                  <h2 class="bento-card-title">Todas las evaluaciones agendadas</h2>
+                </div>
+                <div id="bento-cal-lista-completa"></div>
+              </section>
+            </div>
+          </div>
+
+          <!-- VISTA 4: AVISOS Y PENDIENTES -->
+          <div id="bento-view-avisos" class="bento-view">
+            <div class="bento-row-top">
+              <section class="bento-card">
+                <div class="bento-card-head">
+                  <h2 class="bento-card-title">Evaluaciones pendientes</h2>
+                </div>
+                <div id="bento-pendientes-todos"></div>
+              </section>
+
+              <section class="bento-card">
+                <div class="bento-card-head">
+                  <h2 class="bento-card-title">Avisos del Colegio</h2>
+                </div>
+                <div id="bento-avisos-todos"></div>
+              </section>
+            </div>
+          </div>
+
+        </main>
+      </div>
+    </div>
+
+    <!-- BARRA INFERIOR MÓVIL -->
+    <nav class="bento-mob-nav bento-no-print" id="mob-nav-estudiante">
+      <button type="button" class="mob-nav-btn active" data-bento-tab="inicio" onclick="cambiarVistaBentoEst('inicio')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
+        <span>Inicio</span>
+      </button>
+      <button type="button" class="mob-nav-btn" data-bento-tab="asignaturas" onclick="cambiarVistaBentoEst('asignaturas')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <span>Asignaturas</span>
+      </button>
+      <button type="button" class="mob-nav-btn" data-bento-tab="calendario" onclick="cambiarVistaBentoEst('calendario')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        <span>Calendario</span>
+      </button>
+      <button type="button" class="mob-nav-btn" data-bento-tab="avisos" onclick="cambiarVistaBentoEst('avisos')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span>Avisos</span>
+        <span id="bento-badge-avisos-mob" class="mob-badge" style="display:none;">0</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL FLOTANTE AVISO DESTACADO (REALCE) -->
+  <div id="modal-realce-notif"
+       class="modal-realce-overlay bento-no-print"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="modal-realce-label"
+       onclick="cerrarModalRealce()">
+    <div class="modal-realce-card" onclick="event.stopPropagation()">
+      <button type="button"
+              class="modal-realce-close"
+              aria-label="Cerrar aviso destacado"
+              onclick="cerrarModalRealce()">×</button>
+      <div id="modal-realce-label" class="modal-realce-badge">⭐ Aviso destacado</div>
+      <div id="modal-realce-body" class="modal-realce-body"></div>
+      <button type="button" class="modal-realce-btn" onclick="cerrarModalRealce()">
+        Entendido, ir a mi portal
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL DE INACTIVIDAD -->
+  <div id="modal-inactividad" class="modal-overlay bento-no-print">
+    <div class="modal-box">
+      <h3>⏳ ¿Sigues ahí?</h3>
+      <p>Por seguridad, tu sesión se cerrará en <strong id="countdown-inact">60</strong> segundos por inactividad.</p>
+      <button type="button" class="btn-login" onclick="mantenerSesionActiva()">Continuar viendo mis notas</button>
+    </div>
+  </div>
+
+  <script>
+    const TOKEN_INICIAL = new URLSearchParams(location.search).get('token') || '';
+    history.replaceState(null, '', location.pathname);
+    const URL_LOGIN_HUB = 'index.html';
+    const CLAVE_SESION_STORAGE = 'portal_estudiante_sesion_v1';
+
+    let datosEstudiante = null;
+    let calAnio = new Date().getFullYear();
+    let calMes = new Date().getMonth();
+
+    const TIEMPO_AVISO_MS = 15 * 60 * 1000;
+    let timerInactividad = null;
+    let timerCountdown = null;
+    let segundosRestantes = 60;
+
+    function esc(txt) {
+      return String(txt == null ? '' : txt)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function esRealceNotif(valor) {
+      if (valor === true) return true;
+      const v = String(valor == null ? '' : valor)
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase().trim();
+      return v === 'si' || v === 'true' || v === '1' || v === 'x' || v === 'realce' || v === 'destacado';
+    }
+
+    function abrirModalRealce(avisosRealce) {
+      const modal = document.getElementById('modal-realce-notif');
+      const body = document.getElementById('modal-realce-body');
+      if (!modal || !body || !avisosRealce || avisosRealce.length === 0) return;
+
+      body.innerHTML = avisosRealce.map(n => {
+        const msgHtml = esc(n.mensaje).replace(/\n/g, '<br>');
+        return `
+          <div class="modal-realce-item">
+            <div class="modal-realce-meta">📌 ${esc(n.fecha)} • ${esc(n.curso || 'TODOS')}</div>
+            <div class="modal-realce-title">${esc(n.titulo)}</div>
+            <div class="modal-realce-msg">${msgHtml}</div>
+          </div>`;
+      }).join('');
+
+      modal.classList.add('abierto');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function cerrarModalRealce() {
+      const modal = document.getElementById('modal-realce-notif');
+      if (!modal) return;
+      modal.classList.remove('abierto');
+      document.body.style.overflow = '';
+    }
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') cerrarModalRealce();
+    });
+
+    function volverAlLoginHub() {
+      cerrarModalRealce();
+      sessionStorage.removeItem(CLAVE_SESION_STORAGE);
+      if (URL_LOGIN_HUB && !URL_LOGIN_HUB.startsWith('PEGA_AQUI')) {
+        window.top.location.href = URL_LOGIN_HUB;
+      } else {
+        location.reload();
+      }
+    }
+
+    function cerrarSesionBento() {
+      clearTimeout(timerInactividad);
+      clearInterval(timerCountdown);
+      volverAlLoginHub();
+    }
+
+    function mostrarError(msg) {
+      cerrarModalRealce();
+      document.getElementById('loading-screen').style.display = 'none';
+      document.getElementById('student-screen').style.display = 'none';
+      document.getElementById('error-screen-msg').innerText = msg || 'No se pudo cargar tu portal.';
+      document.getElementById('error-screen').style.display = 'flex';
+    }
+
+    function mostrarPortal(res) {
+      datosEstudiante = res;
+      document.getElementById('loading-screen').style.display = 'none';
+      document.getElementById('error-screen').style.display = 'none';
+      document.getElementById('student-screen').style.display = 'block';
+      renderizarBentoEstudiante(res);
+      iniciarMonitoreoInactividad();
+    }
+
+    function arrancar() {
+      if (TOKEN_INICIAL) {
+        google.script.run
+          .withSuccessHandler(function(res) {
+            if (!res || res.error) {
+              const s = leerSesion();
+              if (s) { recargarSesion(s); return; }
+              mostrarError((res && res.error) ? res.error : 'Token inválido.');
+              return;
+            }
+            sessionStorage.setItem(CLAVE_SESION_STORAGE, JSON.stringify({
+              rol: 'ESTUDIANTE', nombre: res.estudianteNombre, curso: res.curso,
+              numLista: res.numLista, rut: res.rut
+            }));
+            mostrarPortal(res);
+          })
+          .withFailureHandler(() => mostrarError('Error de conexión al validar tu sesión.'))
+          .validarTokenYConstruirEstudiante(TOKEN_INICIAL);
+        return;
+      }
+      const s = leerSesion();
+      if (s) { recargarSesion(s); return; }
+      mostrarError('No se detectó una sesión activa. Ingresa desde el Portal Académico.');
+    }
+
+    function leerSesion() {
+      try {
+        const raw = sessionStorage.getItem(CLAVE_SESION_STORAGE);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) { return null; }
+    }
+
+    function recargarSesion(info) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (!res || res.error) {
+            sessionStorage.removeItem(CLAVE_SESION_STORAGE);
+            mostrarError((res && res.error) ? res.error : 'Sesión expirada.');
+            return;
+          }
+          mostrarPortal(res);
+        })
+        .withFailureHandler(() => mostrarError('Error de conexión al recargar tus datos.'))
+        .recargarDatosEstudiante(info);
+    }
+
+    function iniciarMonitoreoInactividad() {
+      ['click', 'keydown', 'mousemove', 'touchstart'].forEach(ev => {
+        document.addEventListener(ev, reiniciarTimer, { passive: true });
+      });
+      reiniciarTimer();
+    }
+    function reiniciarTimer() {
+      if (document.getElementById('modal-inactividad').style.display === 'flex') return;
+      clearTimeout(timerInactividad);
+      timerInactividad = setTimeout(() => {
+        segundosRestantes = 60;
+        document.getElementById('countdown-inact').innerText = segundosRestantes;
+        document.getElementById('modal-inactividad').style.display = 'flex';
+        clearInterval(timerCountdown);
+        timerCountdown = setInterval(() => {
+          segundosRestantes--;
+          document.getElementById('countdown-inact').innerText = segundosRestantes;
+          if (segundosRestantes <= 0) cerrarSesionBento();
+        }, 1000);
+      }, TIEMPO_AVISO_MS);
+    }
+    function mantenerSesionActiva() {
+      clearInterval(timerCountdown);
+      document.getElementById('modal-inactividad').style.display = 'none';
+      reiniciarTimer();
+    }
+
+    function parsearFecha(str) {
+      if (!str) return null;
+      const p = String(str).trim().split(/[\/\-]/);
+      if (p.length < 3) return null;
+      let d, m, y;
+      if (p[0].length === 4) { y = +p[0]; m = +p[1] - 1; d = +p[2]; }
+      else { d = +p[0]; m = +p[1] - 1; y = +p[2]; if (y < 100) y += 2000; }
+      const dt = new Date(y, m, d);
+      dt.setHours(0, 0, 0, 0);
+      return isNaN(dt.getTime()) ? null : dt;
+    }
+
+    function esNotaRoja(txt) {
+      const n = parseFloat(String(txt || '').replace(',', '.'));
+      if (isNaN(n)) return false;
+      return (n > 7.0 ? n / 10 : n) < 4.0;
+    }
+
+    function renderizarNotaPill(raw) {
+      const t = String(raw || '').trim();
+      if (t.toUpperCase() === 'P') return `<span class="nota-pill pend">P</span>`;
+      return `<span class="nota-pill${esNotaRoja(t) ? ' rojo' : ''}">${esc(t)}</span>`;
+    }
+
+    function renderizarEvalCard(ev) {
+      const diasCorto = ['DOM','LUN','MAR','MIÉ','JUE','VIE','SÁB'];
+      const mesesCorto = ['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'];
+      const f = parsearFecha(ev.fecha);
+      const dow = f ? diasCorto[f.getDay()] : 'FECH';
+      const dia = f ? f.getDate() : '--';
+      const mes = f ? mesesCorto[f.getMonth()] : 'CAL';
+      return `
+        <div class="eval-row-card">
+          <div class="eval-date-box">
+            <div class="eval-date-dow">${dow}</div>
+            <div class="eval-date-day">${dia}</div>
+            <div class="eval-date-mon">${mes}</div>
+          </div>
+          <div class="eval-info">
+            <strong>${esc(ev.asignatura || 'Evaluación')}</strong>
+            <span>${esc(ev.detalle || 'Evaluación programada')}</span>
+          </div>
+        </div>`;
+    }
+
+    function renderizarPendienteCard(p) {
+      const tieneCorreo = p.docenteCorreo && String(p.docenteCorreo).trim() !== '';
+      const btnAccion = tieneCorreo
+        ? `<a class="notif-btn-contacto" href="mailto:${esc(p.docenteCorreo)}">Enviar Correo</a>`
+        : `<span class="notif-btn-contacto">Contactar Docente</span>`;
+      return `
+        <div class="notif-card-pendiente">
+          <div class="notif-card-pendiente-top">
+            <span>⚠️ ${esc(p.asignatura)} • CALIFICACIÓN PENDIENTE</span>
+            <span class="notif-badge-eval">Evaluación N° ${p.evalNum}</span>
+          </div>
+          <div class="notif-card-pendiente-title">Tienes una evaluación pendiente</div>
+          <div class="notif-card-pendiente-footer">
+            <span>👤 ${esc(p.docente)}</span>
+            ${btnAccion}
+          </div>
+        </div>`;
+    }
+
+    function cambiarVistaBentoEst(tab) {
+      document.querySelectorAll('.bento-view').forEach(v => v.classList.remove('active'));
+      const target = document.getElementById('bento-view-' + tab);
+      if (target) target.classList.add('active');
+      document.querySelectorAll('[data-bento-tab]').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-bento-tab') === tab);
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function imprimirInformeBento() {
+      cambiarVistaBentoEst('asignaturas');
+      setTimeout(() => window.print(), 150);
+    }
+
+    function renderizarBentoEstudiante(res) {
+      document.getElementById('bento-est-nombre').innerText = res.estudianteNombre || 'Estudiante';
+      document.getElementById('bento-est-rut').innerText = res.rut ? `RUT: ${res.rut}` : 'Colegio Los Agustinos Talca';
+      document.getElementById('bento-est-pill-curso').innerText = `${res.curso || '-'} • N° Lista ${res.numLista || '-'}`;
+      const semTxt = String(res.tituloSemestre || 'Primer Semestre').replace(/^informe de evaluación\s*[-–]?\s*/i, '');
+      document.getElementById('bento-est-semestre').innerText = semTxt || 'Primer Semestre';
+
+      const filas = res.informeFilas || [];
+      const pendientes = [];
+      filas.forEach(f => {
+        (f.notas || []).forEach((n, idx) => {
+          if (String(n).trim().toUpperCase() === 'P') {
+            pendientes.push({
+              asignatura: f.asignatura,
+              evalNum: idx + 1,
+              docente: f.docente || 'Docente de la asignatura',
+              docenteCorreo: f.docenteCorreo || ''
+            });
+          }
+        });
+      });
+
+      const cal = res.calendario || [];
+      const notifs = Array.isArray(res.notificaciones) ? res.notificaciones : [];
+      const hoy = new Date(); hoy.setHours(0,0,0,0);
+
+      // Evaluaciones futuras o todas las del calendario ordenadas por fecha
+      const evalsProximas = cal.filter(ev => {
+        const f = parsearFecha(ev.fecha);
+        return !f || f >= hoy;
+      });
+      const evalsMostrar = (evalsProximas.length > 0 ? evalsProximas : cal).slice().sort((a, b) => {
+        const fa = parsearFecha(a.fecha), fb = parsearFecha(b.fecha);
+        if (!fa && !fb) return 0;
+        if (!fa) return 1;
+        if (!fb) return -1;
+        return fa - fb;
+      });
+
+      // KPIs
+      const promGen = res.promedioGeneralEst || 'S/N';
+      const promCurso = res.promedioGeneralCurso || 'S/N';
+      const totalAtrasos = Number(res.totalAtrasos) || 0;
+      document.getElementById('bento-kpi-grid').innerHTML = `
+        <div class="bento-kpi ${esNotaRoja(promGen) ? 'rose' : 'blue'}">
+          <div class="bento-kpi-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+          </div>
+          <div class="bento-kpi-body">
+            <span>Promedio General</span>
+            <strong>${esc(promGen)}</strong>
+            <small>Curso: ${esc(promCurso)}</small>
+          </div>
+        </div>
+        <div class="bento-kpi ${pendientes.length > 0 ? 'rose' : 'green'}">
+          <div class="bento-kpi-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </div>
+          <div class="bento-kpi-body">
+            <span>Pendientes (P)</span>
+            <strong>${pendientes.length}</strong>
+            <small>${pendientes.length > 0 ? 'Por regularizar' : 'Al día'}</small>
+          </div>
+        </div>
+        <div class="bento-kpi ${totalAtrasos > 0 ? 'amber' : 'green'}">
+          <div class="bento-kpi-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </div>
+          <div class="bento-kpi-body">
+            <span>Atrasos Acumulados</span>
+            <strong>${totalAtrasos}</strong>
+            <small>${totalAtrasos === 1 ? '1 atraso' : totalAtrasos + ' atrasos'}</small>
+          </div>
+        </div>
+        <div class="bento-kpi blue">
+          <div class="bento-kpi-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+          </div>
+          <div class="bento-kpi-body">
+            <span>Evaluaciones</span>
+            <strong>${evalsMostrar.length}</strong>
+            <small>En calendario</small>
+          </div>
+        </div>
+      `;
+
+      // Banner alerta pendientes
+      const alertaBar = document.getElementById('bento-alerta-pendiente');
+      alertaBar.style.display = pendientes.length > 0 ? 'flex' : 'none';
+      if (pendientes.length > 0) {
+        document.getElementById('bento-alerta-pendiente-txt').innerText =
+          `Tienes ${pendientes.length} evaluación(es) pendiente(s). Comunícate con tu docente a la brevedad para regularizar.`;
+      }
+
+      // Badges avisos
+      const cantAvisos = notifs.length;
+      const bSide = document.getElementById('bento-badge-avisos-side');
+      const bMob = document.getElementById('bento-badge-avisos-mob');
+      bSide.innerText = cantAvisos; bSide.style.display = cantAvisos > 0 ? 'inline-block' : 'none';
+      bMob.innerText = cantAvisos; bMob.style.display = cantAvisos > 0 ? 'inline-flex' : 'none';
+
+      // Aviso destacado y todos los avisos
+      const renderAviso = (n) => {
+        const esDest = esRealceNotif(n.realce);
+        const cls = esDest ? 'bento-item destacado' : 'bento-item info';
+        const badgeDest = esDest ? '<span class="bento-chip dest">★ Destacado</span>' : '';
+        const badgePrio = (!esDest && n.prioridad) ? '<span class="bento-chip prio">Prioritario</span>' : '';
+        const msgHtml = esc(n.mensaje).replace(/\n/g, '<br>');
+        return `<div class="${cls}">
+          <div style="font-size:11px; font-weight:800; opacity:0.8; margin-bottom:4px; text-transform:uppercase;">📌 ${esc(n.fecha)} • ${esc(n.curso || 'TODOS')} • AVISO</div>
+          <strong>${esc(n.titulo)}</strong>
+          <div>${msgHtml}</div>
+          <div>${badgeDest}${badgePrio}<span class="bento-chip gral">Aviso General</span></div>
+        </div>`;
+      };
+
+      const avisoDest = document.getElementById('bento-aviso-destacado');
+      if (notifs.length === 0) {
+        avisoDest.innerHTML = '<p class="bento-empty">No hay avisos recientes para tu curso.</p>';
+        document.getElementById('bento-avisos-todos').innerHTML = '<p class="bento-empty">No hay avisos registrados.</p>';
+      } else {
+        avisoDest.innerHTML = renderAviso(notifs[0]);
+        document.getElementById('bento-avisos-todos').innerHTML = notifs.map(renderAviso).join('');
+      }
+
+      // Abrir modal flotante automáticamente si hay avisos marcados con Realce/Destacado
+      const avisosRealce = notifs.filter(n => esRealceNotif(n.realce));
+      if (avisosRealce.length > 0) {
+        abrirModalRealce(avisosRealce);
+      }
+
+      // Evaluaciones pendientes
+      document.getElementById('bento-count-pend-pill').innerText = pendientes.length;
+      const pendHtml = pendientes.length === 0
+        ? '<p class="bento-empty">✅ Estás al día, no tienes evaluaciones pendientes.</p>'
+        : pendientes.map(renderizarPendienteCard).join('');
+      document.getElementById('bento-lista-pendientes').innerHTML = pendHtml;
+      document.getElementById('bento-pendientes-todos').innerHTML = pendHtml;
+
+      // Próximas evaluaciones y lista completa
+      document.getElementById('bento-evals-semana').innerHTML = evalsMostrar.length === 0
+        ? '<p class="bento-empty">No tienes evaluaciones agendadas.</p>'
+        : evalsMostrar.slice(0, 5).map(renderizarEvalCard).join('');
+      document.getElementById('bento-cal-lista-completa').innerHTML = cal.length === 0
+        ? '<p class="bento-empty">No hay evaluaciones registradas en el calendario.</p>'
+        : cal.map(renderizarEvalCard).join('');
+
+      // Tablas de informe (compacta y completa)
+      const tbodyShort = document.getElementById('bento-tbody-informe');
+      const tbodyFull = document.getElementById('bento-tbody-informe-full');
+      tbodyShort.innerHTML = ''; tbodyFull.innerHTML = '';
+      filas.forEach(f => {
+        const pills = (f.notas && f.notas.length > 0)
+          ? `<div class="notas-strip">${f.notas.map(renderizarNotaPill).join('')}</div>`
+          : `<span style="color:#94a3b8; font-size:12.5px;">Sin notas</span>`;
+        const clsProm = esNotaRoja(f.promedioEst) ? 'prom-num rojo' : 'prom-num';
+        const trCls = f.esSubAsignatura ? ' class="sub-row"' : '';
+        tbodyShort.innerHTML += `<tr${trCls}><td><strong>${esc(f.asignatura)}</strong></td><td>${pills}</td><td class="center ${clsProm}">${esc(f.promedioEst || '-')}</td><td class="center">${esc(f.promedioCurso || '-')}</td></tr>`;
+        tbodyFull.innerHTML += `<tr${trCls}><td><strong>${esc(f.asignatura)}</strong></td><td>${pills}</td><td class="center ${clsProm}">${esc(f.promedioEst || '-')}</td><td class="center">${esc(f.promedioCurso || '-')}</td><td>${esc(f.docente || '-')}</td></tr>`;
+      });
+
+      if (res.observaciones) {
+        const obsHtml = `<strong>Observaciones:</strong> ${esc(res.observaciones)}`;
+        document.getElementById('bento-obs-box').innerHTML = obsHtml;
+        document.getElementById('bento-obs-box').style.display = 'block';
+        document.getElementById('bento-obs-box-full').innerHTML = obsHtml;
+        document.getElementById('bento-obs-box-full').style.display = 'block';
+      }
+
+      dibujarCalendarios();
+    }
+
+    function moverMesBentoEst(delta) {
+      calMes += delta;
+      if (calMes < 0) { calMes = 11; calAnio--; }
+      if (calMes > 11) { calMes = 0; calAnio++; }
+      dibujarCalendarios();
+    }
+
+    function dibujarCalendarios() {
+      const meses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+      const titulo = `${meses[calMes]} ${calAnio}`;
+      document.getElementById('bento-cal-titulo').innerText = titulo;
+      document.getElementById('bento-cal-titulo-full').innerText = titulo;
+
+      const mapa = {};
+      ((datosEstudiante && datosEstudiante.calendario) || []).forEach(ev => {
+        const f = parsearFecha(ev.fecha);
+        if (f && f.getFullYear() === calAnio && f.getMonth() === calMes) {
+          const d = f.getDate();
+          if (!mapa[d]) mapa[d] = [];
+          mapa[d].push(ev);
+        }
+      });
+
+      const hoy = new Date(); hoy.setHours(0,0,0,0);
+      const primer = new Date(calAnio, calMes, 1).getDay();
+      const offset = primer === 0 ? 6 : primer - 1;
+      const diasMes = new Date(calAnio, calMes + 1, 0).getDate();
+
+      ['bento-cal-grid', 'bento-cal-grid-full'].forEach(idGrid => {
+        const grid = document.getElementById(idGrid);
+        grid.innerHTML = '';
+        for (let i = 0; i < offset; i++) grid.innerHTML += '<div class="bento-cal-day empty"></div>';
+        for (let d = 1; d <= diasMes; d++) {
+          const evs = mapa[d] || [];
+          const esHoy = (calAnio === hoy.getFullYear() && calMes === hoy.getMonth() && d === hoy.getDate());
+          const div = document.createElement('div');
+          div.className = 'bento-cal-day' + (esHoy ? ' hoy' : '') + (evs.length > 0 ? ' has-ev' : '');
+          div.innerHTML = `<span>${d}</span>${evs.length > 0 ? '<span class="bento-cal-dot"></span>' : ''}`;
+          div.onclick = () => mostrarDetalleDia(d, evs);
+          grid.appendChild(div);
+        }
+      });
+    }
+
+    function mostrarDetalleDia(dia, evs) {
+      const html = evs.length === 0
+        ? `<p class="bento-empty">Sin evaluaciones el día ${dia}.</p>`
+        : evs.map(renderizarEvalCard).join('');
+      document.getElementById('bento-cal-detalle-dia').innerHTML = html;
+      document.getElementById('bento-cal-detalle-dia-full').innerHTML = html;
+    }
+
+    window.addEventListener('DOMContentLoaded', arrancar);
+  </script>
+</body>
+</html>
