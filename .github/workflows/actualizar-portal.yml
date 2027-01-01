@@ -1,0 +1,28 @@
+name: Actualizar portal desde evento
+
+on:
+  repository_dispatch:
+    types: [sync-portal]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repo
+        uses: actions/checkout@v4
+
+      - name: Aplicar cambio de ejemplo
+        run: |
+          date -u > .ultima-sync.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .ultima-sync.txt
+          git diff --staged --quiet || git commit -m "chore: sincronizar portal"
+          git push
+
+      - name: Verificar estado
+        run: git status -s
