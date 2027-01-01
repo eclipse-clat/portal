@@ -1,2989 +1,6 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-<script>
-// Reemplaza google.script.run por llamadas a Apps Script desde GitHub
-(function () {
-  const API = 'https://script.google.com/macros/s/AKfycbyTpH6lLZCr7-N98lIG8lME1QGQhYj9hZGCTsWrfV62Rkcf5eM4BboE6vxI7FHX9Ejb_A/exec';
-  const LLAVE = 'api_sesion_' + location.pathname;
-  let sesion = {};
-  try { sesion = JSON.parse(sessionStorage.getItem(LLAVE)) || {}; } catch (e) {}
-  function runner(ok, mal, dato) {
-    return new Proxy({}, { get: (_, n) => {
-      if (n === 'withSuccessHandler') return f => runner(f, mal, dato);
-      if (n === 'withFailureHandler') return f => runner(ok, f, dato);
-      if (n === 'withUserObject') return d => runner(ok, mal, d);
-      return (...args) => fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ fn: n, args: args, sesion: sesion }) })
-        .then(x => x.json())
-        .then(x => {
-          if (x.error) throw new Error(x.error);
-          const v = x.valor;
-          if (v && v.sesionNotas && v.docente) sesion = { rut: v.docente.rut, token: v.sesionNotas };
-          try { sessionStorage.setItem(LLAVE, JSON.stringify(sesion)); } catch (e) {}
-          return v;
-        })
-        .then(v => { if (ok) ok(v, dato); }, e => { if (mal) mal(e, dato); else console.error(e); });
-    } });
-  }
-  window.google = { script: { get run() { return runner(); } } };
-})();
-</script>
 
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Portal Docente - Colegio Los Agustinos Talca</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <style>
-    :root {
-      --navy: #0b1630;
-      --navy-cal: #172b4d;
-      --zafiro-1: #102a6b;
-      --zafiro-2: #2563eb;
-      --teal-bar: #0f766e;
-      --bg: #f1f5f9;
-      --card: #ffffff;
-      --text: #0f172a;
-      --muted: #64748b;
-      --border: #e2e8f0;
-      --red: #dc2626;
-      --red-bg: #fef2f2;
-      --amber: #d97706;
-      --amber-bg: #fffbeb;
-      --blue: #2563eb;
-      --blue-bg: #eff6ff;
-      --teal: #0d9488;
-      --teal-bg: #f0fdfa;
-      --green: #059669;
-      --green-bg: #ecfdf5;
-      --purple: #7c3aed;
-      --radius: 16px;
-      --shadow: 0 4px 18px rgba(15, 23, 42, 0.05);
-    }
-
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-    }
-
-    #estado-screen {
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-      background: linear-gradient(135deg, var(--navy) 0%, var(--zafiro-1) 60%, var(--zafiro-2) 100%);
-    }
-    .estado-card {
-      background: #fff;
-      border-radius: 20px;
-      padding: 36px 28px;
-      max-width: 440px;
-      width: 100%;
-      text-align: center;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
-    }
-    .estado-spinner {
-      width: 42px;
-      height: 42px;
-      border: 4px solid #e2e8f0;
-      border-top-color: var(--zafiro-2);
-      border-radius: 50%;
-      margin: 0 auto 16px;
-      animation: spin 0.8s linear infinite;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .estado-title { margin: 0 0 8px; font-size: 1.2rem; color: var(--navy); }
-    .estado-msg { margin: 0 0 20px; font-size: 0.95rem; color: var(--muted); line-height: 1.5; }
-    .estado-btn {
-      display: inline-block;
-      background: var(--zafiro-2);
-      color: #fff;
-      border: none;
-      border-radius: 10px;
-      padding: 12px 22px;
-      font-weight: 600;
-      font-size: 0.95rem;
-      cursor: pointer;
-      text-decoration: none;
-    }
-
-    .bento-shell {
-      display: grid;
-      grid-template-columns: 260px 1fr;
-      min-height: 100vh;
-    }
-
-    .bento-sidebar {
-      background: var(--navy);
-      color: #fff;
-      display: flex;
-      flex-direction: column;
-      padding: 20px 16px;
-      position: sticky;
-      top: 0;
-      height: 100vh;
-    }
-    .bento-brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 6px 6px 20px;
-      border-bottom: 1px solid rgba(255,255,255,0.1);
-      margin-bottom: 18px;
-    }
-    .bento-brand-logo {
-      width: 48px;
-      height: 48px;
-      object-fit: contain;
-      background: #fff;
-      border-radius: 12px;
-      padding: 4px;
-      flex-shrink: 0;
-    }
-    .bento-brand-logo-fb {
-      width: 48px;
-      height: 48px;
-      border-radius: 12px;
-      background: #fff;
-      color: var(--navy);
-      font-weight: 800;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      font-size: 1rem;
-      flex-shrink: 0;
-    }
-    .bento-brand-text strong { display: block; font-size: 0.94rem; line-height: 1.2; }
-    .bento-brand-text span { font-size: 0.78rem; color: #94a3b8; }
-
-    .bento-nav { display: flex; flex-direction: column; gap: 6px; flex: 1; }
-    .bento-nav-btn {
-      width: 100%;
-      background: transparent;
-      color: #cbd5e1;
-      border: none;
-      border-radius: 12px;
-      padding: 12px 14px;
-      font-size: 0.91rem;
-      font-weight: 600;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      cursor: pointer;
-      text-align: left;
-      transition: background 0.15s, color 0.15s;
-    }
-    .bento-nav-btn svg { width: 19px; height: 19px; flex-shrink: 0; }
-    .bento-nav-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
-    .bento-nav-btn.active { background: var(--zafiro-2); color: #fff; box-shadow: 0 6px 16px rgba(37,99,235,0.35); }
-    .bento-side-badge {
-      margin-left: auto;
-      background: #ef4444;
-      color: #fff;
-      font-size: 0.72rem;
-      padding: 2px 7px;
-      border-radius: 999px;
-      font-weight: 700;
-    }
-    .bento-side-badge-jef {
-      margin-left: auto;
-      background: rgba(255,255,255,0.16);
-      color: #e0f2fe;
-      font-size: 0.7rem;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-weight: 700;
-    }
-
-    .bento-sidebar-footer { border-top: 1px solid rgba(255,255,255,0.1); padding-top: 14px; }
-    .bento-logout-side {
-      width: 100%;
-      background: rgba(255,255,255,0.08);
-      color: #f8fafc;
-      border: 1px solid rgba(255,255,255,0.12);
-      border-radius: 12px;
-      padding: 10px 14px;
-      font-size: 0.9rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .bento-logout-side:hover { background: rgba(239,68,68,0.22); border-color: rgba(239,68,68,0.4); }
-
-    .bento-mob-header {
-      display: none;
-      background: var(--navy);
-      color: #fff;
-      padding: 10px 14px;
-      align-items: center;
-      justify-content: space-between;
-      position: sticky;
-      top: 0;
-      z-index: 30;
-    }
-    .bento-mob-brand { display: flex; align-items: center; gap: 10px; }
-    .bento-mob-brand img {
-      width: 34px; height: 34px; object-fit: contain;
-      background: #fff; border-radius: 8px; padding: 2px;
-    }
-    .bento-mob-logout {
-      background: rgba(255,255,255,0.14);
-      color: #fff; border: none; border-radius: 8px;
-      padding: 7px 12px; font-size: 0.84rem; font-weight: 600; cursor: pointer;
-    }
-
-    .bento-main {
-      padding: 20px 26px 40px;
-      max-width: 1320px;
-      width: 100%;
-      margin: 0 auto;
-    }
-
-    .bento-hero {
-      background: linear-gradient(120deg, var(--zafiro-1) 0%, #1d4ed8 58%, var(--zafiro-2) 100%);
-      color: #fff;
-      border-radius: 20px;
-      padding: 22px 28px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 20px;
-      box-shadow: 0 12px 28px rgba(16, 42, 107, 0.2);
-      margin-bottom: 18px;
-    }
-    .bento-hero-name { margin: 0 0 4px; font-size: 1.42rem; font-weight: 800; }
-    .bento-hero-rut { margin: 0 0 10px; font-size: 0.9rem; color: #dbeafe; }
-    .bento-hero-pill {
-      display: inline-block;
-      background: #fff;
-      color: var(--zafiro-1);
-      font-weight: 700;
-      font-size: 0.82rem;
-      padding: 5px 12px;
-      border-radius: 999px;
-    }
-    .bento-hero-right { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-    .bento-sem-pill {
-      background: rgba(255,255,255,0.16);
-      border: 1px solid rgba(255,255,255,0.28);
-      color: #fff;
-      padding: 5px 14px;
-      border-radius: 999px;
-      font-size: 0.82rem;
-      font-weight: 600;
-    }
-    .bento-asig-hero {
-      font-size: 0.86rem;
-      font-weight: 700;
-      color: #e0f2fe;
-      background: rgba(255,255,255,0.12);
-      padding: 5px 12px;
-      border-radius: 10px;
-    }
-
-    .bento-kpi-grid-3 {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
-      margin-bottom: 20px;
-    }
-    .kpi-tile {
-      background: #fff;
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 16px 20px;
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      box-shadow: var(--shadow);
-    }
-    .kpi-icon-box {
-      width: 48px;
-      height: 48px;
-      border-radius: 14px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-    .kpi-icon-box svg { width: 24px; height: 24px; }
-    .kpi-icon-amber { background: #fef3c7; color: #d97706; }
-    .kpi-icon-blue  { background: #dbeafe; color: #2563eb; }
-    .kpi-icon-green { background: #d1fae5; color: #059669; }
-    .kpi-tile-label { font-size: 0.84rem; font-weight: 600; color: #475569; }
-    .kpi-tile-val { font-size: 1.75rem; font-weight: 800; color: #0f172a; line-height: 1.15; margin: 2px 0; }
-    .kpi-tile-link {
-      font-size: 0.8rem;
-      font-weight: 700;
-      text-decoration: none;
-      cursor: pointer;
-      background: none;
-      border: none;
-      padding: 0;
-    }
-    .link-amber { color: #b45309; }
-    .link-blue  { color: #1d4ed8; }
-    .link-green { color: #047857; }
-
-    .bento-view { display: none; }
-    .bento-view.active { display: block; }
-
-    .section-title {
-      font-size: 1.04rem;
-      font-weight: 800;
-      color: var(--navy);
-      margin: 6px 0 12px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .cursos-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 14px;
-      margin-bottom: 20px;
-    }
-    .curso-card {
-      background: #fff;
-      border: 1px solid var(--border);
-      border-top: 5px solid var(--blue);
-      border-radius: 14px;
-      padding: 15px 16px;
-      cursor: pointer;
-      text-align: left;
-      box-shadow: 0 2px 8px rgba(15,23,42,0.03);
-      transition: transform 0.12s, box-shadow 0.12s;
-    }
-    .curso-card:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(15,23,42,0.08); }
-    .curso-card.c-blue   { border-top-color: var(--blue); }
-    .curso-card.c-teal   { border-top-color: var(--teal); }
-    .curso-card.c-amber  { border-top-color: var(--amber); }
-    .curso-card.c-purple { border-top-color: var(--purple); }
-    .curso-card.selected {
-      background: #eff6ff;
-      border-color: var(--blue);
-      border-top-width: 5px;
-      box-shadow: 0 0 0 2px rgba(37,99,235,0.2);
-    }
-    .curso-card-tag {
-      font-size: 0.78rem;
-      font-weight: 700;
-      color: #475569;
-      text-transform: uppercase;
-      letter-spacing: 0.02em;
-      margin-bottom: 5px;
-    }
-    .curso-card-asig { font-size: 1.04rem; font-weight: 800; color: #0f172a; }
-
-    .bento-card {
-      background: var(--card);
-      border-radius: var(--radius);
-      padding: 20px 22px;
-      box-shadow: var(--shadow);
-      border: 1px solid var(--border);
-      margin-bottom: 18px;
-    }
-
-    .curso-pill-bar {
-      background: var(--teal-bar);
-      color: #fff;
-      font-weight: 700;
-      font-size: 1.02rem;
-      padding: 13px 20px;
-      border-radius: 14px;
-      margin-bottom: 14px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .doc-sub-actions {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 10px;
-      margin-bottom: 16px;
-    }
-    .doc-action-btn {
-      background: #fff;
-      color: #0f172a;
-      border: 1px solid #cbd5e1;
-      border-radius: 12px;
-      padding: 12px 10px;
-      font-size: 0.85rem;
-      font-weight: 700;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      line-height: 1.25;
-      transition: background 0.14s, border-color 0.14s;
-    }
-    .doc-action-btn:hover { background: #f8fafc; border-color: #94a3b8; }
-    .doc-action-btn.active {
-      background: #eff6ff;
-      border-color: var(--zafiro-2);
-      color: var(--zafiro-1);
-    }
-
-    .bento-table-wrap { width: 100%; overflow-x: auto; }
-    .bento-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-    .bento-table th {
-      background: #f8fafc;
-      color: #475569;
-      font-weight: 700;
-      text-align: left;
-      padding: 11px 12px;
-      border-bottom: 1px solid var(--border);
-      white-space: nowrap;
-    }
-    .bento-table td { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
-    .bento-table .center { text-align: center; }
-
-    .nota-chip {
-      display: inline-block;
-      min-width: 34px;
-      text-align: center;
-      padding: 3px 7px;
-      border-radius: 8px;
-      font-weight: 700;
-      font-size: 0.82rem;
-      margin: 2px 3px 2px 0;
-      background: var(--blue-bg);
-      color: #1d4ed8;
-    }
-    .nota-chip.roja { background: var(--red-bg); color: var(--red); }
-    .nota-chip.pend { background: var(--amber-bg); color: var(--amber); }
-
-    .lic-item {
-      border: 1px solid var(--border);
-      border-left: 4px solid var(--zafiro-2);
-      border-radius: 12px;
-      padding: 14px 16px;
-      margin-bottom: 10px;
-      background: #fff;
-    }
-    .lic-item.alerta { border-left-color: var(--red); background: #fffafa; }
-
-    .cal-top-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      flex-wrap: wrap;
-      margin-bottom: 8px;
-    }
-    .cal-curso-select {
-      min-width: 240px;
-      padding: 10px 14px;
-      font-size: 0.94rem;
-      font-weight: 700;
-      color: var(--navy);
-      border: 2px solid #cbd5e1;
-      border-radius: 12px;
-      background: #fff;
-      cursor: pointer;
-    }
-    .cal-curso-select:focus {
-      outline: none;
-      border-color: #f59e0b;
-      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
-    }
-    .cal-subtitle { font-size: 0.88rem; color: #475569; margin: 0 0 14px; }
-    .cal-box {
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 16px;
-      background: #fff;
-    }
-    .cal-navy-header {
-      background: var(--navy-cal);
-      color: #fff;
-      border-radius: 12px;
-      padding: 10px 14px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 12px;
-    }
-    .cal-nav-btn {
-      width: 34px;
-      height: 34px;
-      border: none;
-      border-radius: 8px;
-      background: rgba(255,255,255,0.16);
-      color: #fff;
-      font-size: 0.95rem;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .cal-nav-btn:hover { background: rgba(255,255,255,0.28); }
-    .cal-month-title { font-size: 1.05rem; font-weight: 800; }
-    .cal-weekdays {
-      display: grid;
-      grid-template-columns: repeat(7, 1fr);
-      gap: 8px;
-      text-align: center;
-      font-size: 0.8rem;
-      font-weight: 700;
-      color: #475569;
-      margin-bottom: 8px;
-    }
-    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
-    .cal-day-empty { min-height: 62px; }
-    .cal-day-btn {
-      min-height: 62px;
-      background: #fff;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
-      padding: 8px 6px;
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 4px;
-      color: #0f172a;
-      font-weight: 700;
-      font-size: 0.9rem;
-      transition: background 0.12s, border-color 0.12s;
-    }
-    .cal-day-btn:hover { background: #eff6ff; border-color: #93c5fd; }
-    .cal-day-btn.has-eval { background: #eff6ff; border-color: #60a5fa; }
-    .cal-day-btn.full-eval { background: #fef2f2; border-color: #f87171; }
-    .cal-pill-count {
-      font-size: 0.68rem;
-      font-weight: 800;
-      padding: 1px 6px;
-      border-radius: 999px;
-      background: #dbeafe;
-      color: #1e40af;
-    }
-    .cal-day-btn.full-eval .cal-pill-count { background: #fee2e2; color: #991b1b; }
-
-    .modal-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(15, 23, 42, 0.55);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      z-index: 90;
-    }
-    .modal-overlay.open { display: flex; }
-    .modal-card {
-      background: #fff;
-      border-radius: 18px;
-      max-width: 520px;
-      width: 100%;
-      padding: 22px 24px;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.3);
-      max-height: 90vh;
-      overflow-y: auto;
-    }
-    .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-    .modal-head h3 { margin: 0; font-size: 1.08rem; color: var(--navy); }
-    .modal-close {
-      background: #f1f5f9; border: none; border-radius: 8px;
-      width: 32px; height: 32px; font-size: 1rem; cursor: pointer; font-weight: 700;
-    }
-    .form-group { margin-bottom: 12px; }
-    .form-group label { display: block; font-size: 0.82rem; font-weight: 700; color: #334155; margin-bottom: 4px; }
-    .form-group input, .form-group select, .form-group textarea {
-      width: 100%; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 0.9rem; font-family: inherit;
-    }
-    .btn-primary {
-      background: var(--zafiro-2); color: #fff; border: none; border-radius: 10px;
-      padding: 10px 18px; font-weight: 700; font-size: 0.9rem; cursor: pointer; width: 100%;
-    }
-    .btn-primary:hover { background: #1d4ed8; }
-    .btn-danger-sm {
-      background: var(--red-bg); color: var(--red); border: 1px solid #fecaca;
-      border-radius: 8px; padding: 5px 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer;
-    }
-    .alerta-tope {
-      background: var(--red-bg); border: 1px solid #fecaca; color: #991b1b;
-      padding: 10px 12px; border-radius: 10px; font-size: 0.84rem; font-weight: 600; margin-bottom: 12px;
-    }
-
-    .empty-msg { color: var(--muted); font-size: 0.92rem; padding: 10px 0; }
-
-    .bento-mob-nav {
-      display: none;
-      position: fixed;
-      bottom: 0; left: 0; right: 0;
-      background: #fff;
-      border-top: 1px solid var(--border);
-      padding: 6px 4px;
-      z-index: 40;
-      justify-content: space-around;
-    }
-    .mob-nav-btn {
-      background: transparent; border: none; color: var(--muted);
-      display: flex; flex-direction: column; align-items: center; gap: 3px;
-      font-size: 0.7rem; font-weight: 600; padding: 6px 6px; cursor: pointer;
-    }
-    .mob-nav-btn svg { width: 20px; height: 20px; }
-    .mob-nav-btn.active { color: var(--zafiro-2); }
-
-    .lic-subtitle { font-size: 0.9rem; color: #475569; margin: 0 0 14px; }
-    .lic-cards-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 14px;
-    }
-    .lic-card-btn {
-      background: #fff;
-      border: 1px solid #cbd5e1;
-      border-top: 5px solid #2563eb;
-      border-radius: 14px;
-      padding: 15px 16px;
-      text-align: left;
-      cursor: pointer;
-      box-shadow: 0 2px 8px rgba(15,23,42,0.03);
-      transition: transform 0.12s, box-shadow 0.12s;
-    }
-    .lic-card-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(15,23,42,0.08); }
-    .lic-card-btn.selected { background: #eff6ff; border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,0.2); }
-    .lic-card-curso { font-size: 0.76rem; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 4px; }
-    .lic-card-nombre { font-size: 0.96rem; font-weight: 800; color: #0f172a; margin-bottom: 8px; line-height: 1.25; }
-    .lic-card-fechas { font-size: 0.8rem; color: #334155; font-weight: 600; margin-bottom: 6px; }
-    .lic-card-estado { font-size: 0.8rem; font-weight: 700; color: #1d4ed8; }
-    .lic-card-estado.alerta { color: #dc2626; }
-
-    .lic-detail-grid {
-      display: grid;
-      grid-template-columns: 1.05fr 1fr;
-      gap: 18px;
-      align-items: start;
-    }
-    .lic-info-box {
-      background: #fff;
-      border: 1px solid #e2e8f0;
-      border-radius: 14px;
-      padding: 16px 18px;
-    }
-    .lic-info-row { padding: 10px 0; border-bottom: 1px solid #f1f5f9; }
-    .lic-info-row:last-child { border-bottom: none; }
-    .lic-info-label { font-size: 0.72rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 3px; }
-    .lic-info-val { font-size: 0.96rem; font-weight: 700; color: #0f172a; }
-    .lic-info-val.motivo { color: #dc2626; }
-    .lic-eval-item {
-      border-left: 4px solid #2563eb;
-      background: #f8fafc;
-      padding: 10px 12px;
-      border-radius: 8px;
-      margin-top: 8px;
-      font-size: 0.86rem;
-    }
-    .lic-eval-item.coincide { border-left-color: #dc2626; background: #fef2f2; }
-    .lic-cal-day {
-      min-height: 54px;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.88rem;
-      font-weight: 700;
-      color: #0f172a;
-      background: #fff;
-    }
-    .lic-cal-day.reposo {
-      background: #fee2e2;
-      border-color: #f87171;
-      color: #991b1b;
-    }
-    .lic-cal-day.reposo span.tag-lic {
-      font-size: 0.62rem;
-      font-weight: 800;
-      letter-spacing: 0.02em;
-      margin-top: 2px;
-    }
-
-    .jef-card {
-      background: #ffffff;
-      border: 1px solid #e2e8f0;
-      border-radius: 18px;
-      padding: 20px 22px;
-      box-shadow: var(--shadow);
-    }
-    .jef-header {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 16px;
-    }
-    .jef-title {
-      margin: 0;
-      font-size: 1.06rem;
-      font-weight: 800;
-      color: var(--navy);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .jef-actions-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-      gap: 12px;
-      padding-bottom: 18px;
-      border-bottom: 1px solid #e2e8f0;
-    }
-    .jef-action-btn {
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 14px;
-      padding: 14px 12px;
-      font-size: 0.85rem;
-      font-weight: 700;
-      color: #0f1f44;
-      cursor: pointer;
-      text-align: center;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      min-height: 64px;
-      line-height: 1.28;
-      transition: all 0.15s ease;
-    }
-    .jef-action-btn:hover {
-      border-color: #93c5fd;
-      background: #eff6ff;
-      color: #1d4ed8;
-    }
-    .jef-action-btn.active {
-      background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%);
-      color: #ffffff;
-      border-color: #1d4ed8;
-      box-shadow: 0 4px 12px rgba(29, 78, 216, 0.25);
-    }
-    .jef-panel { margin-top: 18px; }
-    .jef-panel h3 {
-      margin: 0 0 12px 0;
-      font-size: 0.98rem;
-      font-weight: 800;
-      color: #0f1f44;
-    }
-    .jef-toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 14px;
-    }
-    .jef-select {
-      padding: 10px 14px;
-      border: 1px solid #cbd5e1;
-      border-radius: 10px;
-      font-size: 0.9rem;
-      font-weight: 700;
-      color: #0f172a;
-      background: #ffffff;
-      min-width: 280px;
-    }
-    .jef-btn-print {
-      background: #0f1f44;
-      color: #ffffff;
-      border: none;
-      padding: 10px 16px;
-      border-radius: 10px;
-      font-size: 0.85rem;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-    }
-    .jef-btn-print:hover { filter: brightness(1.12); }
-    .jef-table-wrap {
-      width: 100%;
-      overflow-x: auto;
-      border: 1px solid #e2e8f0;
-      border-radius: 14px;
-      background: #ffffff;
-    }
-    .jef-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.85rem;
-    }
-    .jef-table th {
-      background: #0f1f44;
-      color: #ffffff;
-      font-size: 0.74rem;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-      font-weight: 800;
-      padding: 10px 12px;
-      text-align: left;
-    }
-    .jef-table td {
-      padding: 9px 12px;
-      border-bottom: 1px solid #e2e8f0;
-      color: #0f172a;
-      vertical-align: middle;
-    }
-    .jef-table tr:last-child td { border-bottom: none; }
-    .jef-table tbody tr:nth-child(even) td { background: #f8fafc; }
-    .jef-center { text-align: center !important; }
-    .jef-pill {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 0.74rem;
-      font-weight: 800;
-      margin: 2px;
-      background: #eff6ff;
-      color: #1e40af;
-      border: 1px solid #bfdbfe;
-    }
-    .jef-pill.roja { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
-    .jef-pill.pend { background: #fffbeb; color: #92400e; border-color: #fde68a; }
-    .jef-pill.ok   { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
-    .jef-empty {
-      padding: 18px;
-      background: #f8fafc;
-      border: 1px dashed #cbd5e1;
-      border-radius: 12px;
-      color: #64748b;
-      font-size: 0.88rem;
-      font-weight: 600;
-      text-align: center;
-    }
-    .jef-chart-box {
-      position: relative;
-      height: 300px;
-      margin-bottom: 18px;
-      background: #ffffff;
-      border: 1px solid #e2e8f0;
-      border-radius: 14px;
-      padding: 14px;
-    }
-    .jef-obs-box {
-      margin-top: 12px;
-      padding: 11px 14px;
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
-      font-size: 0.85rem;
-      color: #334155;
-    }
-
-    #area-impresion-calendario-jef { display: none; }
-    #area-impresion-informes-jef { display: none; }
-
-    .imp-cal-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 2px solid #0f1f44;
-      padding-bottom: 8px;
-      margin-bottom: 12px;
-    }
-    .imp-cal-header h1 { margin: 0; font-size: 16px; color: #0f1f44; }
-    .imp-cal-header .sub { font-size: 11.5px; color: #334155; margin-top: 2px; }
-    .imp-cal-badge {
-      background: #0f1f44;
-      color: #ffffff;
-      padding: 6px 12px;
-      border-radius: 8px;
-      font-size: 13px;
-      font-weight: 800;
-    }
-    .imp-cal-grid { display: flex; flex-direction: column; gap: 8px; }
-    .imp-mes-card { border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
-    .imp-mes-titulo {
-      background: #eff6ff;
-      color: #0f1f44;
-      font-size: 11.5px;
-      font-weight: 800;
-      padding: 4px 10px;
-      border-bottom: 1px solid #cbd5e1;
-    }
-    .imp-mes-card table { width: 100%; border-collapse: collapse; font-size: 11px; }
-    .imp-mes-card td { padding: 4px 8px; border-bottom: 1px solid #e2e8f0; }
-    .imp-mes-card tr:last-child td { border-bottom: none; }
-    .imp-cal-footer {
-      margin-top: 12px;
-      display: flex;
-      justify-content: space-between;
-      font-size: 11px;
-      color: #475569;
-    }
-
-    @media print {
-      @page calJef1Sem { size: letter portrait; margin: 10mm; }
-      body.imp-cal-jef {
-        page: calJef1Sem;
-        background: #fff !important;
-        margin: 0 !important;
-        padding: 0 !important;
-      }
-      body.imp-cal-jef > *:not(#area-impresion-calendario-jef) {
-        display: none !important;
-      }
-      body.imp-cal-jef #area-impresion-calendario-jef {
-        display: block !important;
-        visibility: visible !important;
-        position: static !important;
-        width: 100% !important;
-        background: #fff !important;
-        color: #0f172a !important;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-      }
-      body.imp-cal-jef #area-impresion-calendario-jef * {
-        visibility: visible !important;
-      }
-
-      @page infJef1Sem { size: letter portrait; margin: 10mm; }
-      body.imp-inf-jef {
-        page: infJef1Sem;
-        background: #fff !important;
-        margin: 0 !important;
-        padding: 0 !important;
-      }
-      body.imp-inf-jef > *:not(#area-impresion-informes-jef) {
-        display: none !important;
-      }
-      body.imp-inf-jef #area-impresion-informes-jef,
-      body.imp-inf-jef #area-impresion-informes-jef * {
-        visibility: visible !important;
-      }
-      body.imp-inf-jef #area-impresion-informes-jef {
-        display: block !important;
-        position: static !important;
-        width: 100% !important;
-        color: #0f172a !important;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-      }
-      body.imp-inf-jef .hoja-inf-jef {
-        min-height: 245mm;
-        display: flex;
-        flex-direction: column;
-        page-break-after: always;
-        break-after: page;
-      }
-      body.imp-inf-jef .hoja-inf-jef:last-child {
-        page-break-after: auto;
-        break-after: auto;
-      }
-    }
-
-    @media (max-width: 1100px) {
-      .cursos-grid, .lic-cards-grid { grid-template-columns: repeat(2, 1fr); }
-      .doc-sub-actions { grid-template-columns: repeat(2, 1fr); }
-      .lic-detail-grid { grid-template-columns: 1fr; }
-    }
-    @media (max-width: 960px) {
-      .bento-shell { grid-template-columns: 1fr; }
-      .bento-sidebar { display: none; }
-      .bento-mob-header { display: flex; }
-      .bento-mob-nav { display: flex; }
-      .bento-main { padding: 14px 12px 86px; }
-      .bento-hero { flex-direction: column; align-items: flex-start; padding: 18px; }
-      .bento-hero-right { text-align: left; align-items: flex-start; }
-      .bento-kpi-grid-3 { grid-template-columns: 1fr; gap: 10px; }
-      .cal-day-btn { min-height: 48px; font-size: 0.82rem; padding: 4px; }
-    }
-    @media (max-width: 640px) {
-      .lic-cards-grid { grid-template-columns: 1fr; }
-      .jef-select { min-width: 100%; }
-    }
-  </style>
-</head>
-<body>
-
-  <div id="estado-screen">
-    <div class="estado-card">
-      <div id="estado-spinner" class="estado-spinner"></div>
-      <h2 id="estado-title" class="estado-title">Validando acceso...</h2>
-      <p id="estado-msg" class="estado-msg">Conectando con tu sesión del Portal Docente.</p>
-      <a id="estado-btn" class="estado-btn" style="display:none;" href="#">Volver al Inicio de Sesión</a>
-    </div>
-  </div>
-
-  <div id="docente-screen" style="display:none;">
-    <div class="bento-shell">
-
-      <aside class="bento-sidebar" aria-label="Menú Docente">
-        <div class="bento-brand">
-          <img id="logo-side" class="bento-brand-logo"
-               src="https://lh3.googleusercontent.com/d/11ZqKvo1xGssETOlQU9Lm7QTou7lFjof7"
-               alt="Colegio Los Agustinos"
-               onerror="this.style.display='none'; document.getElementById('logo-side-fb').style.display='flex';">
-          <div id="logo-side-fb" class="bento-brand-logo-fb">LA</div>
-          <div class="bento-brand-text">
-            <strong>Colegio Los Agustinos</strong>
-            <span>Portal Docente</span>
-          </div>
-        </div>
-
-        <nav class="bento-nav">
-          <button type="button" class="bento-nav-btn active" data-tab="asignaturas" onclick="cambiarVistaDoc('asignaturas')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-            <span>Mis Asignaturas</span>
-          </button>
-
-          <button type="button" id="nav-btn-jefatura" class="bento-nav-btn" data-tab="jefatura" style="display:none;" onclick="cambiarVistaDoc('jefatura')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
-            <span>Mi Jefatura</span>
-            <span id="badge-jef-side" class="bento-side-badge-jef"></span>
-          </button>
-
-          <button type="button" class="bento-nav-btn" data-tab="licencias" onclick="cambiarVistaDoc('licencias')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-            <span>Licencias Médicas</span>
-            <span id="badge-lic-side" class="bento-side-badge" style="display:none;">0</span>
-          </button>
-
-          <button type="button" class="bento-nav-btn" data-tab="calendario" onclick="cambiarVistaDoc('calendario')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-            <span>Calendario de Evaluación</span>
-          </button>
-
-          <button type="button" class="bento-nav-btn" data-tab="inspectoria" onclick="cambiarVistaDoc('inspectoria')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            <span>Información Inspectoría</span>
-          </button>
-        </nav>
-
-        <div class="bento-sidebar-footer">
-          <button type="button" class="bento-logout-side" onclick="cerrarSesionDoc()">Cerrar Sesión</button>
-        </div>
-      </aside>
-
-      <div style="min-width:0; display:flex; flex-direction:column;">
-        <header class="bento-mob-header">
-          <div class="bento-mob-brand">
-            <img src="https://lh3.googleusercontent.com/d/11ZqKvo1xGssETOlQU9Lm7QTou7lFjof7"
-                 alt="Logo" onerror="this.style.display='none';">
-            <strong>Portal Docente</strong>
-          </div>
-          <button type="button" class="bento-mob-logout" onclick="cerrarSesionDoc()">Salir</button>
-        </header>
-
-        <main class="bento-main">
-          <section class="bento-hero">
-            <div>
-              <h1 id="doc-nombre" class="bento-hero-name">-</h1>
-              <p id="doc-rut" class="bento-hero-rut">RUT: -</p>
-              <span id="doc-pill" class="bento-hero-pill">Docente</span>
-            </div>
-            <div class="bento-hero-right">
-              <div class="bento-sem-pill">Primer Semestre</div>
-              <div id="doc-asig-hero" class="bento-asig-hero">Docente</div>
-            </div>
-          </section>
-
-          <section class="bento-kpi-grid-3">
-            <div class="kpi-tile">
-              <div class="kpi-icon-box kpi-icon-amber">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
-              </div>
-              <div>
-                <div class="kpi-tile-label">Licencias Médicas</div>
-                <div id="kpi-lic" class="kpi-tile-val">0</div>
-                <button type="button" class="kpi-tile-link link-amber" onclick="cambiarVistaDoc('licencias')">Revisar licencias →</button>
-              </div>
-            </div>
-
-            <div class="kpi-tile">
-              <div class="kpi-icon-box kpi-icon-blue">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-              </div>
-              <div>
-                <div class="kpi-tile-label">Evaluaciones esta semana</div>
-                <div id="kpi-eval-sem" class="kpi-tile-val">0</div>
-                <button type="button" class="kpi-tile-link link-blue" onclick="cambiarVistaDoc('calendario')">Ir al calendario →</button>
-              </div>
-            </div>
-
-            <div class="kpi-tile">
-              <div class="kpi-icon-box kpi-icon-green">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-              </div>
-              <div>
-                <div class="kpi-tile-label">Evaluaciones Pendientes</div>
-                <div id="kpi-pend" class="kpi-tile-val">0</div>
-                <span id="kpi-pend-txt" class="kpi-tile-link link-green">Todo al día →</span>
-              </div>
-            </div>
-          </section>
-
-          <div id="view-asignaturas" class="bento-view active">
-            <div class="section-title">📚 Selecciona un Curso y Asignatura</div>
-            <div id="cursos-grid" class="cursos-grid"></div>
-
-            <section id="detalle-asig-card" class="bento-card" style="display:none;">
-              <div class="curso-pill-bar">
-                <span id="detalle-asig-titulo">📘 Selecciona un curso</span>
-                <button type="button" id="btn-refresh-notas" onclick="refrescarSoloListadoNotas()"
-                  style="display:inline-flex; align-items:center; gap:6px; padding:6px 14px; border-radius:10px; border:1px solid rgba(255,255,255,0.45); background:rgba(255,255,255,0.16); color:#ffffff; font-weight:700; font-size:0.84rem; cursor:pointer; white-space:nowrap;">
-                  🔄 Actualizar lista
-                </button>
-              </div>
-
-              <div class="doc-sub-actions">
-                <button type="button" class="doc-action-btn active" data-sub="notas" onclick="cambiarSubPanel('notas', this)">📋 Listado de Notas</button>
-                <button type="button" class="doc-action-btn" data-sub="pendientes" onclick="cambiarSubPanel('pendientes', this)">⚠️ Calificaciones Pendientes por Curso</button>
-                <button type="button" class="doc-action-btn" data-sub="grafico" onclick="cambiarSubPanel('grafico', this)">📊 Gráfico de Desempeño</button>
-                <button type="button" class="doc-action-btn" data-sub="citacion" onclick="cambiarSubPanel('citacion', this)">📞 Citación a Apoderados</button>
-                <button type="button" class="doc-action-btn" data-sub="subir" onclick="abrirSubirCalificaciones()">📝 Subir calificaciones</button>
-              </div>
-
-              <div id="sub-notas">
-                <div class="bento-table-wrap">
-                  <table class="bento-table">
-                    <thead>
-                      <tr>
-                        <th class="center" style="width:70px;">N° Lista</th>
-                        <th>Estudiante</th>
-                        <th>Calificaciones</th>
-                        <th class="center" style="width:110px;">Promedio</th>
-                      </tr>
-                    </thead>
-                    <tbody id="tbody-notas"></tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div id="sub-pendientes" style="display:none;"></div>
-              <div id="sub-grafico" style="display:none;">
-                <div style="max-width:680px; margin:0 auto;">
-                  <canvas id="chart-desempeno"></canvas>
-                </div>
-              </div>
-              <div id="sub-citacion" style="display:none;"></div>
-            </section>
-          </div>
-
-          <div id="view-jefatura" class="bento-view">
-            <div id="jef-modulo-wrapper" class="jef-card">
-              <div class="jef-header">
-                <h2 id="jef-titulo-curso" class="jef-title">🎓 Jefatura de Curso</h2>
-              </div>
-
-              <div class="jef-actions-grid">
-                <button type="button" class="jef-action-btn" data-panel="sec-jef-individual" onclick="toggleSeccionJefatura('sec-jef-individual', this)">👤 Boletín por Estudiante</button>
-                <button type="button" class="jef-action-btn" data-panel="sec-jef-pendientes" onclick="toggleSeccionJefatura('sec-jef-pendientes', this)">⚠️ Calificaciones Pendientes por Curso</button>
-                <button type="button" class="jef-action-btn" data-panel="sec-jef-aprobados" onclick="toggleSeccionJefatura('sec-jef-aprobados', this)">📊 Aprobados y Reprobados por Asignatura</button>
-                <button type="button" class="jef-action-btn" data-panel="sec-jef-ranking" onclick="toggleSeccionJefatura('sec-jef-ranking', this)">🏆 Ranking de notas</button>
-                <button type="button" class="jef-action-btn" data-panel="sec-jef-reprobados" onclick="toggleSeccionJefatura('sec-jef-reprobados', this)">🚨 Estudiantes Reprobados</button>
-                <button type="button" class="jef-action-btn" onclick="imprimirCalendarioJefatura1Sem()">🖨️ Imprimir Calendario (Mar–Jul)</button>
-              </div>
-
-              <div id="sec-jef-individual" class="jef-panel" style="display:none;">
-                <div class="jef-toolbar">
-                  <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
-                    <label for="select-jef-estudiante" style="font-weight:800; color:#0f1f44; font-size:0.9rem;">Seleccionar Estudiante:</label>
-                    <select id="select-jef-estudiante" class="jef-select" onchange="renderizarBoletinJefatura()"></select>
-                  </div>
-                  <button type="button" class="jef-btn-print" onclick="imprimirTodosLosInformesJefatura()"><span>🖨️</span> Imprimir todos los informes (PDF)</button>
-                </div>
-                <div id="contenedor-boletin-jefatura"></div>
-              </div>
-
-              <div id="sec-jef-pendientes" class="jef-panel" style="display:none;">
-                <h3>⚠️ Estudiantes con Calificaciones Pendientes (P)</h3>
-                <div id="cont-jef-pendientes"></div>
-              </div>
-
-              <div id="sec-jef-aprobados" class="jef-panel" style="display:none;">
-                <h3>📊 Aprobados y Reprobados por Asignatura (1° Semestre)</h3>
-                <div id="jef-chart-aprob-wrap" class="jef-chart-box">
-                  <canvas id="chart-jef-aprobados"></canvas>
-                </div>
-                <div id="cont-jef-aprobados"></div>
-              </div>
-
-              <div id="sec-jef-ranking" class="jef-panel" style="display:none;">
-                <h3>🏆 Ranking de Promedios del Curso</h3>
-                <div id="cont-jef-ranking"></div>
-              </div>
-
-              <div id="sec-jef-reprobados" class="jef-panel" style="display:none;">
-                <h3>🚨 Estudiantes con Promedio Insuficiente (&lt; 4,0)</h3>
-                <div id="cont-jef-reprobados"></div>
-              </div>
-            </div>
-          </div>
-
-          <div id="view-licencias" class="bento-view">
-            <section class="bento-card">
-              <p class="lic-subtitle">
-                Haz clic sobre un estudiante para ver el detalle de su licencia médica, los días de reposo marcados en el calendario y las evaluaciones programadas del curso.
-              </p>
-              <div id="lic-cards-grid" class="lic-cards-grid"></div>
-            </section>
-
-            <section id="lic-detalle-panel" class="bento-card" style="display:none;">
-              <div id="lic-detalle-titulo" class="section-title" style="margin-top:0;">🏥 Licencia Médica</div>
-              <div class="lic-detail-grid">
-                <div>
-                  <div id="lic-info-box" class="lic-info-box"></div>
-                  <div class="section-title" style="margin-top:16px;">📅 Evaluaciones del Curso en el Calendario</div>
-                  <div id="lic-evals-box"></div>
-                </div>
-
-                <div class="cal-box">
-                  <div class="cal-navy-header">
-                    <button type="button" class="cal-nav-btn" onclick="moverMesLic(-1)" aria-label="Mes anterior">◀</button>
-                    <div id="lic-cal-titulo" class="cal-month-title">Mes Año</div>
-                    <button type="button" class="cal-nav-btn" onclick="moverMesLic(1)" aria-label="Mes siguiente">▶</button>
-                  </div>
-                  <div class="cal-weekdays">
-                    <div>L</div><div>M</div><div>X</div><div>J</div><div>V</div><div>S</div><div>D</div>
-                  </div>
-                  <div id="lic-cal-grid" class="cal-grid"></div>
-                </div>
-              </div>
-            </section>
-          </div>
-
-          <div id="view-calendario" class="bento-view">
-            <section class="bento-card">
-              <div class="cal-top-bar">
-                <div class="section-title" style="margin:0;">📅 Calendario de Evaluación por Curso</div>
-                <select id="cal-curso-select" class="cal-curso-select" onchange="renderizarCalendarioMensual()">
-                  <option value="">— Selecciona un curso —</option>
-                </select>
-              </div>
-              <p class="cal-subtitle">
-                Selecciona un curso habilitado y luego <strong>pincha cualquier día del calendario</strong> para ver, agregar o borrar evaluaciones (máximo 3 por curso/día).
-              </p>
-
-              <div class="cal-box">
-                <div class="cal-navy-header">
-                  <button type="button" class="cal-nav-btn" onclick="moverMesCal(-1)" aria-label="Mes anterior">◀</button>
-                  <div id="cal-mes-titulo" class="cal-month-title">Mes Año</div>
-                  <button type="button" class="cal-nav-btn" onclick="moverMesCal(1)" aria-label="Mes siguiente">▶</button>
-                </div>
-                <div class="cal-weekdays">
-                  <div>Lun</div><div>Mar</div><div>Mié</div><div>Jue</div><div>Vie</div><div>Sáb</div><div>Dom</div>
-                </div>
-                <div id="cal-grid" class="cal-grid"></div>
-              </div>
-            </section>
-          </div>
-
-          <div id="view-inspectoria" class="bento-view">
-            <section class="bento-card">
-              <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;">
-                <div class="section-title" style="margin:0;">🛡️ Información Inspectoría</div>
-                <span style="background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe; padding:4px 12px; border-radius:999px; font-size:0.78rem; font-weight:800;">
-                  Solo lectura
-                </span>
-              </div>
-              <p id="insp-doc-alcance" class="lic-subtitle">Cargando configuración de visibilidad...</p>
-              <div id="insp-doc-tabs" class="jef-actions-grid" style="margin-bottom:16px;"></div>
-              <div id="insp-doc-contenido"></div>
-            </section>
-          </div>
-        </main>
-      </div>
-    </div>
-
-    <nav class="bento-mob-nav" aria-label="Navegación móvil">
-      <button type="button" class="mob-nav-btn active" data-tab="asignaturas" onclick="cambiarVistaDoc('asignaturas')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-        <span>Asignaturas</span>
-      </button>
-      <button type="button" id="mob-btn-jefatura" class="mob-nav-btn" data-tab="jefatura" style="display:none;" onclick="cambiarVistaDoc('jefatura')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
-        <span>Jefatura</span>
-      </button>
-      <button type="button" class="mob-nav-btn" data-tab="licencias" onclick="cambiarVistaDoc('licencias')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-        <span>Licencias</span>
-      </button>
-      <button type="button" class="mob-nav-btn" data-tab="calendario" onclick="cambiarVistaDoc('calendario')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-        <span>Calendario</span>
-      </button>
-      <button type="button" class="mob-nav-btn" data-tab="inspectoria" onclick="cambiarVistaDoc('inspectoria')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        <span>Inspectoría</span>
-      </button>
-    </nav>
-  </div>
-
-  <div id="area-impresion-calendario-jef"></div>
-  <div id="area-impresion-informes-jef"></div>
-
-  <div id="modal-dia" class="modal-overlay" onclick="if(event.target===this) cerrarModalDia();">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h3 id="modal-dia-titulo">Evaluaciones</h3>
-        <button type="button" class="modal-close" onclick="cerrarModalDia()">✕</button>
-      </div>
-      <div id="modal-dia-lista"></div>
-      <div id="modal-dia-tope" class="alerta-tope" style="display:none;">
-        Este día ya cuenta con 3 calificaciones asignadas para este curso. Modifica la fecha de tu evaluación.
-      </div>
-      <form id="form-eval-cal" onsubmit="guardarEvalDesdeModal(event)">
-        <div id="modal-dia-msg" style="display:none; margin-bottom:10px; padding:9px 12px; border-radius:10px; font-size:0.84rem; font-weight:700; background:#fef2f2; border:1px solid #fecaca; color:#991b1b;"></div>
-        <div class="form-group">
-          <label for="inp-eval-asig">Asignatura (solo las que impartes en este curso)</label>
-          <select id="inp-eval-asig" required></select>
-        </div>
-        <div class="form-group">
-          <label for="inp-eval-nombre">Nombre de la evaluación <span style="color:#dc2626;">*</span></label>
-          <input id="inp-eval-nombre" type="text" placeholder="Ej: Prueba Unidad 2, Trabajo Práctico..." required>
-        </div>
-        <div class="form-group">
-          <label for="inp-eval-det">Descripción / Contenidos <span style="color:#dc2626;">*</span></label>
-          <textarea id="inp-eval-det" rows="2" placeholder="Ej: Fracciones y decimales, páginas 42 a 58..." required style="width:100%; padding:9px 12px; border:1px solid #cbd5e1; border-radius:10px; font-size:0.9rem; resize:vertical; font-family:inherit;"></textarea>
-        </div>
-        <div class="form-group">
-          <label for="inp-eval-num">N° Nota (opcional)</label>
-          <input id="inp-eval-num" type="number" min="1" max="10" placeholder="Ej: 1, 2, 3...">
-        </div>
-        <button id="btn-guardar-eval" type="submit" class="btn-primary">Agregar evaluación</button>
-      </form>
-    </div>
-  </div>
-
-  <script>
-    const TOKEN_INICIAL = new URLSearchParams(location.search).get('token') || '';
-    history.replaceState(null, '', location.pathname);
-    const URL_LOGIN_HUB = 'index.html';
-    const SESSION_KEY   = 'portal_docente_sesion_v1';
-    const LOGO_COLEGIO_URL = 'https://lh3.googleusercontent.com/d/11ZqKvo1xGssETOlQU9Lm7QTou7lFjof7';
-
-    let DATOS_DOC = null;
-    let CURSO_SEL = '';
-    let ASIG_SEL  = '';
-    let CHART_INST = null;
-    let JEF_CHART_APROB = null;
-
-    let CAL_ANIO = new Date().getFullYear();
-    let CAL_MES  = new Date().getMonth();
-    let FECHA_MODAL_DMY = '';
-
-    let LIC_LISTA_ACTUAL = [];
-    let LIC_CAL_ACTUAL = [];
-    let LIC_SEL_IDX = -1;
-    let LIC_CAL_ANIO = new Date().getFullYear();
-    let LIC_CAL_MES = new Date().getMonth();
-    let INSP_DOC_DATA = null;
-    let INSP_DOC_TAB_SEL = '';
-
-    let INSP_CASOS_DOC_MAP = {};
-    let _casoDocActual = null;
-
-    function esFilaEncabezadoCaso_(fila) {
-      const vals = (fila || []).map(v => String(v || '').trim()).filter(Boolean);
-      if (!vals.length) return true;
-      const joined = normTxt(vals.join(' '));
-      return joined === 'entrevista realizada' || (vals.length === 1 && joined === '-');
-    }
-
-    function construirObjetoCasoDesdeFila_(fila, idx) {
-      const f = Array.isArray(fila) ? fila : [];
-      return {
-        numeroCaso: f[0] || (idx + 1),
-        fecha: f[1] || '',
-        situacion: f[2] || '',
-        medidaDisciplinar: f[3] || '',
-        entrevistasEstudiantes: f[4] || '0',
-        entrevistasOtros: f[5] || '0',
-        entrevistasApoderado: f[6] || '0',
-        resultado: f[7] || '',
-        observacion: f[8] || '',
-        estudiantesImplicados: f[9] || '',
-        citacionApoderado: f[10] || '',
-        informe: f[11] || '',
-        inspector: f[12] || '',
-        estado: f[13] || '',
-        raw: f
-      };
-    }
-    function cargarInformacionInspectoriaDoc_() {
-      const cont = document.getElementById('insp-doc-contenido');
-      const alcance = document.getElementById('insp-doc-alcance');
-      if (!cont || !DATOS_DOC) return;
-
-      cont.innerHTML = '<p class="empty-msg">Consultando información compartida por Inspectoría...</p>';
-      const cursos = Array.isArray(DATOS_DOC.cursosDocente) ? DATOS_DOC.cursosDocente : [];
-      const rut = (DATOS_DOC.docente && DATOS_DOC.docente.rut) ? DATOS_DOC.docente.rut : '';
-
-      google.script.run
-        .withSuccessHandler(res => {
-          if (!res || res.error) {
-            cont.innerHTML = `<div class="jef-empty">${esc(res && res.error ? res.error : 'No se pudo cargar la información.')}</div>`;
-            return;
-          }
-          INSP_DOC_DATA = res;
-          if (alcance) {
-            alcance.textContent = res.mostrarTodo
-              ? 'Alcance habilitado por Administración: todo el colegio (modo solo lectura).'
-              : 'Alcance habilitado por Administración: solo tus cursos asignados / jefatura (modo solo lectura).';
-          }
-          renderizarTabsInspectoriaDoc_();
-        })
-        .withFailureHandler(err => {
-          cont.innerHTML = `<div class="jef-empty">Error de conexión: ${esc(err.message)}</div>`;
-        })
-        .obtenerInformacionInspectoriaDocente(rut, cursos);
-    }
-    function esFilaEncabezadoCaso_(fila) {
-      const vals = (fila || []).map(v => String(v || '').trim()).filter(Boolean);
-      if (!vals.length) return true;
-      const joined = normTxt(vals.join(' '));
-      return joined === 'entrevista realizada' || (vals.length === 1 && joined === '-');
-    }
-
-    function construirObjetoCasoDesdeFila_(fila, idx) {
-      const f = Array.isArray(fila) ? fila : [];
-      return {
-        numeroCaso: f[0] || (idx + 1),
-        fecha: f[1] || '',
-        situacion: f[2] || '',
-        medidaDisciplinar: f[3] || '',
-        entrevistasEstudiantes: f[4] || '0',
-        entrevistasOtros: f[5] || '0',
-        entrevistasApoderado: f[6] || '0',
-        resultado: f[7] || '',
-        observacion: f[8] || '',
-        estudiantesImplicados: f[9] || '',
-        citacionApoderado: f[10] || '',
-        informe: f[11] || '',
-        inspector: f[12] || '',
-        estado: f[13] || '',
-        raw: f
-      };
-    }
-
-    function renderizarTabsInspectoriaDoc_() {
-      const tabsWrap = document.getElementById('insp-doc-tabs');
-      const cont = document.getElementById('insp-doc-contenido');
-      if (!tabsWrap || !cont || !INSP_DOC_DATA) return;
-
-      const secciones = Array.isArray(INSP_DOC_DATA.secciones) ? INSP_DOC_DATA.secciones : [];
-      if (secciones.length === 0) {
-        tabsWrap.innerHTML = '';
-        cont.innerHTML = '<div class="jef-empty">Administración aún no ha habilitado pestañas de Inspectoría para Docentes.</div>';
-        return;
-      }
-
-      if (!secciones.some(s => s.id === INSP_DOC_TAB_SEL)) {
-        INSP_DOC_TAB_SEL = secciones[0].id;
-      }
-
-      tabsWrap.innerHTML = secciones.map(s => {
-        const esCasos = s.id === 'casos' || normTxt(s.label).includes('caso');
-        const filasValidas = esCasos
-          ? (s.filas || []).filter(f => !esFilaEncabezadoCaso_(f))
-          : (s.filas || []);
-        return `
-          <button type="button" class="jef-action-btn ${s.id === INSP_DOC_TAB_SEL ? 'active' : ''}"
-                  onclick="INSP_DOC_TAB_SEL='${esc(s.id)}'; renderizarTabsInspectoriaDoc_();">
-            ${esc(s.label)} (${filasValidas.length})
-          </button>
-        `;
-      }).join('');
-
-      const actual = secciones.find(s => s.id === INSP_DOC_TAB_SEL) || secciones[0];
-      const esCasos = actual.id === 'casos' || normTxt(actual.label).includes('caso');
-      const filas = esCasos
-        ? (actual.filas || []).filter(f => !esFilaEncabezadoCaso_(f))
-        : (actual.filas || []);
-
-      if (filas.length === 0) {
-        cont.innerHTML = `<div class="jef-empty">Sin registros de ${esc(actual.label)} para el alcance actual.</div>`;
-        return;
-      }
-
-      if (esCasos) {
-        INSP_CASOS_DOC_MAP = {};
-        const trsCasos = filas.map((f, idx) => {
-          const caso = construirObjetoCasoDesdeFila_(f, idx);
-          const key = `caso_${idx}_${String(caso.numeroCaso || '').replace(/\W+/g, '')}`;
-          INSP_CASOS_DOC_MAP[key] = caso;
-          return `
-            <tr>
-              <td style="white-space:nowrap;"><strong>Caso N° ${esc(caso.numeroCaso)}</strong></td>
-              <td>${esc(caso.situacion || '-')}</td>
-              <td style="text-align:right; white-space:nowrap;">
-                <button type="button" onclick="abrirModalCasoDocPorKey('${key}')"
-                  style="padding:7px 14px; border-radius:10px; border:1px solid #bfdbfe; background:#eff6ff; color:#1d4ed8; font-weight:700; cursor:pointer;">
-                  Detalles
-                </button>
-              </td>
-            </tr>
-          `;
-        }).join('');
-
-        cont.innerHTML = `
-          <div class="jef-table-wrap">
-            <table class="jef-table">
-              <thead>
-                <tr>
-                  <th>N° Caso</th>
-                  <th>Situación</th>
-                  <th style="text-align:right;">Acción</th>
-                </tr>
-              </thead>
-              <tbody>${trsCasos}</tbody>
-            </table>
-          </div>`;
-        return;
-      }
-      const esAccidente = actual.id === 'accidentes' || normTxt(actual.label).includes('accidente');
-
-      if (esAccidente) {
-        INSP_ACC_DOC_MAP = {};
-        const trsAcc = filas.map((f, idx) => {
-          const acc = {
-            numero: f[0] || (idx + 1),
-            curso: f[1] || '-',
-            estudiante: f[2] || '-',
-            fecha: f[3] || '-',
-            hora: f[4] || '-',
-            situacion: f[5] || '-',
-            causa: f[6] || '-',
-            estado: f[7] || '-'
-          };
-          const key = `acc_${idx}_${String(acc.numero).replace(/\W+/g, '')}`;
-          INSP_ACC_DOC_MAP[key] = acc;
-          return `
-            <tr>
-              <td style="white-space:nowrap;"><strong>N° ${esc(acc.numero)}</strong></td>
-              <td>${esc(acc.estudiante)}</td>
-              <td>${esc(acc.situacion)}</td>
-              <td style="text-align:right; white-space:nowrap;">
-                <button type="button" onclick="abrirModalAccDocPorKey('${key}')"
-                  style="padding:7px 14px; border-radius:10px; border:1px solid #bfdbfe; background:#eff6ff; color:#1d4ed8; font-weight:700; cursor:pointer;">
-                  Detalles
-                </button>
-              </td>
-            </tr>
-          `;
-        }).join('');
-
-        cont.innerHTML = `
-          <div class="jef-table-wrap">
-            <table class="jef-table">
-              <thead>
-                <tr>
-                  <th>N°</th>
-                  <th>Estudiante</th>
-                  <th>Situación</th>
-                  <th style="text-align:right;">Acción</th>
-                </tr>
-              </thead>
-              <tbody>${trsAcc}</tbody>
-            </table>
-          </div>`;
-        return;
-      }
-      const ths = (actual.columnas || []).map(c => `<th>${esc(c)}</th>`).join('');
-      const trs = filas.map(f =>
-        '<tr>' + f.map(cel => `<td>${esc(cel || '-')}</td>`).join('') + '</tr>'
-      ).join('');
-
-      cont.innerHTML = `<div class="jef-table-wrap"><table class="jef-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
-    }
-
-    function construirHtmlHojaCaso(c) {
-      return `
-        <div style="font-family:Arial,sans-serif; color:#0f172a;">
-          <div style="display:flex; align-items:center; gap:14px; border-bottom:2px solid #0b1630; padding-bottom:10px; margin-bottom:14px;">
-            <img src="${LOGO_COLEGIO_URL}" alt="Logo" style="width:68px; height:68px; object-fit:contain;">
-            <div style="flex:1;">
-              <h2 style="margin:0; font-size:16px; color:#0b1630;">Colegio Los Agustinos Talca</h2>
-              <p style="margin:2px 0 0; font-size:12px; color:#475569;">RBD: 16678 • Inspectoría General</p>
-            </div>
-            <div style="text-align:right; font-size:12px; color:#475569;">
-              <strong>Caso N° ${esc(c.numeroCaso || '-')}</strong><br>
-              ${esc(c.fecha || '')}
-            </div>
-          </div>
-          <div style="text-align:center; font-weight:800; text-transform:uppercase; background:#f1f5f9; border:1px solid #cbd5e1; padding:8px; margin-bottom:12px; color:#102a6b;">
-            Informe de Registro de Caso
-          </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px 16px; border:1px solid #cbd5e1; padding:12px; margin-bottom:12px; font-size:13px;">
-            <div><strong>Fecha:</strong> ${esc(c.fecha || '-')}</div>
-            <div><strong>Medida disciplinar:</strong> ${esc(c.medidaDisciplinar || '-')}</div>
-            <div><strong>Resultado:</strong> ${esc(c.resultado || '-')}</div>
-            <div><strong>Citación apoderado:</strong> ${esc(c.citacionApoderado || '-')}</div>
-            <div><strong>Entrevistas (E / O / A):</strong> ${esc(c.entrevistasEstudiantes)} / ${esc(c.entrevistasOtros)} / ${esc(c.entrevistasApoderado)}</div>
-            <div><strong>Inspector:</strong> ${esc(c.inspector || '-')}</div>
-          </div>
-          <div style="border:1px solid #cbd5e1; margin-bottom:10px;">
-            <div style="background:#102a6b; color:#fff; font-size:12px; font-weight:700; padding:6px 10px; text-transform:uppercase;">Situación</div>
-            <div style="padding:10px 12px; font-size:13px; white-space:pre-wrap;">${esc(c.situacion || '-')}</div>
-          </div>
-          <div style="border:1px solid #cbd5e1; margin-bottom:10px;">
-            <div style="background:#102a6b; color:#fff; font-size:12px; font-weight:700; padding:6px 10px; text-transform:uppercase;">Estudiantes implicados</div>
-            <div style="padding:10px 12px; font-size:13px; white-space:pre-wrap;">${esc(c.estudiantesImplicados || '-')}</div>
-          </div>
-          <div style="border:1px solid #cbd5e1;">
-            <div style="background:#102a6b; color:#fff; font-size:12px; font-weight:700; padding:6px 10px; text-transform:uppercase;">Observaciones</div>
-            <div style="padding:10px 12px; font-size:13px; white-space:pre-wrap;">${esc(c.observacion || '-')}</div>
-          </div>
-        </div>
-      `;
-    }
-    function construirHtmlHojaAccidente(a) {
-  return `
-    <div style="font-family:Arial,sans-serif; color:#0f172a;">
-      <div style="display:flex; align-items:center; gap:14px; border-bottom:2px solid #0b1630; padding-bottom:10px; margin-bottom:14px;">
-        <img src="${LOGO_COLEGIO_URL}" alt="Logo" style="width:64px; height:64px; object-fit:contain;">
-        <div style="flex:1;">
-          <h2 style="margin:0; font-size:16px; color:#0b1630;">Colegio Los Agustinos Talca</h2>
-          <p style="margin:2px 0 0; font-size:12px; color:#475569;">RBD: 16678 • Inspectoría General</p>
-        </div>
-        <div style="text-align:right; font-size:12px; color:#475569;">
-          <strong>Accidente N° ${esc(a.numero)}</strong><br>
-          ${esc(a.fecha)} ${esc(a.hora)}
-        </div>
-      </div>
-      <div style="text-align:center; font-weight:800; text-transform:uppercase; background:#f1f5f9; border:1px solid #cbd5e1; padding:8px; margin-bottom:12px; color:#102a6b;">
-        Registro de Accidente Escolar
-      </div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px 16px; border:1px solid #cbd5e1; padding:12px; margin-bottom:12px; font-size:13px;">
-        <div><strong>Estudiante:</strong> ${esc(a.estudiante)}</div>
-        <div><strong>Curso:</strong> ${esc(a.curso)}</div>
-        <div><strong>Fecha:</strong> ${esc(a.fecha)}</div>
-        <div><strong>Hora:</strong> ${esc(a.hora)}</div>
-        <div><strong>Causa:</strong> ${esc(a.causa)}</div>
-        <div><strong>Estado:</strong> ${esc(a.estado)}</div>
-      </div>
-      <div style="border:1px solid #cbd5e1;">
-        <div style="background:#102a6b; color:#fff; font-size:12px; font-weight:700; padding:6px 10px; text-transform:uppercase;">Relato / Situación</div>
-        <div style="padding:10px 12px; font-size:13px; white-space:pre-wrap;">${esc(a.situacion)}</div>
-      </div>
-    </div>
-  `;
-}
-
-function abrirModalAccDocPorKey(key) {
-  const a = INSP_ACC_DOC_MAP[key];
-  if (!a) return;
-  _accDocActual = a;
-  document.getElementById('hoja-acc-doc-contenido').innerHTML = construirHtmlHojaAccidente(a);
-  document.getElementById('modal-detalle-acc-doc').style.display = 'flex';
-}
-
-function cerrarModalAccDoc() {
-  document.getElementById('modal-detalle-acc-doc').style.display = 'none';
-  _accDocActual = null;
-}
-
-function imprimirAccDoc() {
-  if (!_accDocActual) return;
-  const win = window.open('', '_blank', 'width=820,height=640');
-  if (!win) return;
-  win.document.write(`
-    <!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Accidente N° ${esc(_accDocActual.numero)}</title>
-    <style>@page{size:letter portrait;margin:12mm;}body{margin:0;padding:12px;}</style></head>
-    <body>${construirHtmlHojaAccidente(_accDocActual)}
-    <script>window.onload=()=>setTimeout(()=>window.print(),300);<\/script></body></html>
-  `);
-  win.document.close();
-}
-    function abrirModalCasoDocPorKey(key) {
-      const c = INSP_CASOS_DOC_MAP[key];
-      if (!c) return;
-      _casoDocActual = c;
-      document.getElementById('hoja-caso-doc-contenido').innerHTML = construirHtmlHojaCaso(c);
-      document.getElementById('modal-detalle-caso-doc').style.display = 'flex';
-    }
-
-    function cerrarModalCasoDoc() {
-      document.getElementById('modal-detalle-caso-doc').style.display = 'none';
-      _casoDocActual = null;
-    }
-
-    function imprimirCasoDoc() {
-      if (!_casoDocActual) return;
-      const win = window.open('', '_blank', 'width=860,height=680');
-      if (!win) return;
-      win.document.write(`
-        <!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Caso N° ${esc(_casoDocActual.numeroCaso || '')}</title>
-        <style>@page{size:letter portrait;margin:12mm;}body{margin:0;padding:12px;}</style></head>
-        <body>${construirHtmlHojaCaso(_casoDocActual)}
-        <script>window.onload=()=>setTimeout(()=>window.print(),300);<\/script></body></html>
-      `);
-      win.document.close();
-    }
-
-    function construirHtmlHojaCaso(c) {
-      return `
-        <div style="font-family:Arial,sans-serif; color:#0f172a;">
-          <div style="display:flex; align-items:center; gap:14px; border-bottom:2px solid #0b1630; padding-bottom:10px; margin-bottom:14px;">
-            <img src="${LOGO_COLEGIO_URL}" alt="Logo" style="width:68px; height:68px; object-fit:contain;">
-            <div style="flex:1;">
-              <h2 style="margin:0; font-size:16px; color:#0b1630;">Colegio Los Agustinos Talca</h2>
-              <p style="margin:2px 0 0; font-size:12px; color:#475569;">RBD: 16678 • Inspectoría General</p>
-            </div>
-            <div style="text-align:right; font-size:12px; color:#475569;">
-              <strong>Caso N° ${esc(c.numeroCaso || '-')}</strong><br>
-              ${esc(c.fecha || '')}
-            </div>
-          </div>
-          <div style="text-align:center; font-weight:800; text-transform:uppercase; background:#f1f5f9; border:1px solid #cbd5e1; padding:8px; margin-bottom:12px; color:#102a6b;">
-            Informe de Registro de Caso
-          </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px 16px; border:1px solid #cbd5e1; padding:12px; margin-bottom:12px; font-size:13px;">
-            <div><strong>Fecha:</strong> ${esc(c.fecha || '-')}</div>
-            <div><strong>Medida disciplinar:</strong> ${esc(c.medidaDisciplinar || '-')}</div>
-            <div><strong>Resultado:</strong> ${esc(c.resultado || '-')}</div>
-            <div><strong>Citación apoderado:</strong> ${esc(c.citacionApoderado || '-')}</div>
-            <div><strong>Entrevistas (E / O / A):</strong> ${esc(c.entrevistasEstudiantes)} / ${esc(c.entrevistasOtros)} / ${esc(c.entrevistasApoderado)}</div>
-            <div><strong>Inspector:</strong> ${esc(c.inspector || '-')}</div>
-          </div>
-          <div style="border:1px solid #cbd5e1; margin-bottom:10px;">
-            <div style="background:#102a6b; color:#fff; font-size:12px; font-weight:700; padding:6px 10px; text-transform:uppercase;">Situación</div>
-            <div style="padding:10px 12px; font-size:13px; white-space:pre-wrap;">${esc(c.situacion || '-')}</div>
-          </div>
-          <div style="border:1px solid #cbd5e1; margin-bottom:10px;">
-            <div style="background:#102a6b; color:#fff; font-size:12px; font-weight:700; padding:6px 10px; text-transform:uppercase;">Estudiantes implicados</div>
-            <div style="padding:10px 12px; font-size:13px; white-space:pre-wrap;">${esc(c.estudiantesImplicados || '-')}</div>
-          </div>
-          <div style="border:1px solid #cbd5e1;">
-            <div style="background:#102a6b; color:#fff; font-size:12px; font-weight:700; padding:6px 10px; text-transform:uppercase;">Observaciones</div>
-            <div style="padding:10px 12px; font-size:13px; white-space:pre-wrap;">${esc(c.observacion || '-')}</div>
-          </div>
-        </div>
-      `;
-    }
-
-    function abrirModalCasoDocPorKey(key) {
-      const c = INSP_CASOS_DOC_MAP[key];
-      if (!c) return;
-      _casoDocActual = c;
-      document.getElementById('hoja-caso-doc-contenido').innerHTML = construirHtmlHojaCaso(c);
-      document.getElementById('modal-detalle-caso-doc').style.display = 'flex';
-    }
-
-    function cerrarModalCasoDoc() {
-      document.getElementById('modal-detalle-caso-doc').style.display = 'none';
-      _casoDocActual = null;
-    }
-
-    function imprimirCasoDoc() {
-      if (!_casoDocActual) return;
-      const win = window.open('', '_blank', 'width=860,height=680');
-      if (!win) return;
-      win.document.write(`
-        <!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Caso N° ${esc(_casoDocActual.numeroCaso || '')}</title>
-        <style>@page{size:letter portrait;margin:12mm;}body{margin:0;padding:12px;}</style></head>
-        <body>${construirHtmlHojaCaso(_casoDocActual)}
-        <script>window.onload=()=>setTimeout(()=>window.print(),300);<\/script></body></html>
-      `);
-      win.document.close();
-    }
-
-    const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-
-    function esc(txt) {
-      return String(txt || '').replace(/[&<>"']/g, m => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-      }[m]));
-    }
-    function normTxt(t) {
-      return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-    }
-    function parseNota(val) {
-      const s = String(val || '').trim().replace(',', '.');
-      if (!s || s === 'S/N' || s.toUpperCase() === 'P' || s === '-') return NaN;
-      let n = Number(s);
-      if (isNaN(n)) return NaN;
-      if (n >= 10 && n <= 70) n = n / 10;
-      return n;
-    }
-    function fmtNota(n) {
-      return (n == null || isNaN(n)) ? 'S/N' : n.toFixed(1).replace('.', ',');
-    }
-    function normalizarDMY(str) {
-      if (!str) return '';
-      const p = String(str).trim().split(/[\/\-]/);
-      if (p.length < 3) return String(str).trim();
-      if (p[0].length === 4) return `${p[2].padStart(2,'0')}/${p[1].padStart(2,'0')}/${p[0]}`;
-      const y = p[2].length === 2 ? '20' + p[2] : p[2];
-      return `${p[0].padStart(2,'0')}/${p[1].padStart(2,'0')}/${y}`;
-    }
-    function parseFechaDMYObj(str) {
-      const dmy = normalizarDMY(str).split('/');
-      if (dmy.length !== 3) return null;
-      const d = new Date(Number(dmy[2]), Number(dmy[1]) - 1, Number(dmy[0]));
-      return isNaN(d.getTime()) ? null : d;
-    }
-
-    function mostrarError(msg) {
-      document.getElementById('estado-spinner').style.display = 'none';
-      document.getElementById('estado-title').textContent = 'No se pudo iniciar sesión';
-      document.getElementById('estado-msg').textContent = msg || 'Sesión inválida o expirada.';
-      const btn = document.getElementById('estado-btn');
-      btn.href = URL_LOGIN_HUB;
-      btn.style.display = 'inline-block';
-      document.getElementById('estado-screen').style.display = 'flex';
-      document.getElementById('docente-screen').style.display = 'none';
-    }
-
-    function guardarSesion(docInfo) {
-      try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ docInfo, ts: Date.now() })); } catch (e) {}
-    }
-    function leerSesion() {
-      try {
-        const raw = sessionStorage.getItem(SESSION_KEY);
-        if (!raw) return null;
-        const p = JSON.parse(raw);
-        if (Date.now() - (p.ts || 0) > 10 * 60 * 60 * 1000) return null;
-        return p.docInfo || null;
-      } catch (e) { return null; }
-    }
-    function cerrarSesionDoc() {
-      try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
-      window.top.location.href = URL_LOGIN_HUB;
-    }
-
-    function arrancarPortal() {
-      if (TOKEN_INICIAL) {
-        google.script.run
-          .withSuccessHandler(res => {
-            if (!res || res.error) return mostrarError(res && res.error ? res.error : 'Token de sesión inválido.');
-            guardarSesion(res.docente);
-            renderizarPortal(res);
-            if (res.cargaDiferida) cargarDatosFase2Docente_(res);
-          })
-          .withFailureHandler(err => mostrarError('Error de conexión: ' + err.message))
-          .validarTokenYConstruirDocente(TOKEN_INICIAL);
-        return;
-      }
-      const sesion = leerSesion();
-      if (sesion && sesion.rut) {
-        google.script.run
-          .withSuccessHandler(res => {
-            if (!res || res.error) return mostrarError(res && res.error ? res.error : 'Tu sesión expiró.');
-            renderizarPortal(res);
-            if (res.cargaDiferida) cargarDatosFase2Docente_(res);
-          })
-          .withFailureHandler(err => mostrarError('Error de conexión: ' + err.message))
-          .recargarDatosDocente(sesion);
-        return;
-      }
-      mostrarError('No se recibió token de acceso. Inicia sesión desde el Portal.');
-    }
-
-    function actualizarKpiPendientes_() {
-      if (!DATOS_DOC) return;
-      const asigs = Array.isArray(DATOS_DOC.asignaciones) ? DATOS_DOC.asignaciones : [];
-      const datosMap = DATOS_DOC.datosAsignaturasDocente || {};
-      let totalPend = 0;
-      asigs.forEach(a => {
-        const lista = datosMap[a.curso + '||' + a.asignatura] || [];
-        lista.forEach(e => {
-          totalPend += (e.notas || []).filter(n => String(n).toUpperCase().trim() === 'P').length;
-        });
-      });
-      document.getElementById('kpi-pend').textContent = totalPend;
-      document.getElementById('kpi-pend-txt').textContent = totalPend === 0 ? 'Todo al día →' : 'Por regularizar →';
-    }
-
-    function cargarDatosFase2Docente_(data) {
-      google.script.run
-        .withSuccessHandler(sec => {
-          if (!sec || sec.error) return;
-          DATOS_DOC.licencias = Array.isArray(sec.licencias) ? sec.licencias : [];
-          DATOS_DOC.calendario = Array.isArray(sec.calendario) ? sec.calendario : [];
-
-          document.getElementById('kpi-lic').textContent = DATOS_DOC.licencias.length;
-          document.getElementById('kpi-eval-sem').textContent = contarEvaluacionesEstaSemana(DATOS_DOC.calendario);
-
-          const bSide = document.getElementById('badge-lic-side');
-          if (DATOS_DOC.licencias.length > 0) {
-            bSide.textContent = DATOS_DOC.licencias.length;
-            bSide.style.display = 'inline-block';
-          } else {
-            bSide.style.display = 'none';
-          }
-
-          renderizarLicencias(DATOS_DOC.licencias, DATOS_DOC.calendario);
-          renderizarCalendarioMensual();
-        })
-        .withFailureHandler(() => {})
-        .obtenerLicenciasYCalendarioDocente(data.cursosDocente || []);
-
-      const asigs = Array.isArray(data.asignaciones) ? data.asignaciones : [];
-      asigs.forEach(asig => {
-        google.script.run
-          .withSuccessHandler(det => {
-            if (!det || det.error) return;
-            const clave = det.clave || (asig.curso + '||' + asig.asignatura);
-            if (!DATOS_DOC.datosAsignaturasDocente) DATOS_DOC.datosAsignaturasDocente = {};
-            DATOS_DOC.datosAsignaturasDocente[clave] = Array.isArray(det.estudiantes) ? det.estudiantes : [];
-
-            actualizarKpiPendientes_();
-
-            if (CURSO_SEL === asig.curso && ASIG_SEL === asig.asignatura) {
-              seleccionarCurso(CURSO_SEL, ASIG_SEL, null);
-            }
-          })
-          .withFailureHandler(() => {
-            const clave = asig.curso + '||' + asig.asignatura;
-            if (!DATOS_DOC.datosAsignaturasDocente) DATOS_DOC.datosAsignaturasDocente = {};
-            DATOS_DOC.datosAsignaturasDocente[clave] = [];
-            if (CURSO_SEL === asig.curso && ASIG_SEL === asig.asignatura) {
-              seleccionarCurso(CURSO_SEL, ASIG_SEL, null);
-            }
-          })
-          .obtenerDetalleAsignaturaDocente(asig.curso, asig.asignatura);
-      });
-
-      if (data.docente && data.docente.jefatura) {
-        const titJef = document.getElementById('jef-titulo-curso');
-        if (titJef) titJef.textContent = `🎓 Jefatura de Curso: ${data.docente.jefatura} (cargando boletines...)`;
-
-        google.script.run
-          .withSuccessHandler(jef => {
-            if (!jef || jef.error) {
-              if (titJef) titJef.textContent = `🎓 Jefatura de Curso: ${data.docente.jefatura} (error al cargar)`;
-              return;
-            }
-            DATOS_DOC.estudiantesJefatura = Array.isArray(jef.estudiantesJefatura) ? jef.estudiantesJefatura : [];
-            DATOS_DOC.statsActaJefatura = Array.isArray(jef.statsActaJefatura) ? jef.statsActaJefatura : [];
-            inicializarVistaJefatura();
-
-            const activo = document.querySelector('#jef-modulo-wrapper .jef-action-btn.active');
-            if (activo) {
-              const pId = activo.getAttribute('data-panel');
-              if (pId === 'sec-jef-individual') renderizarBoletinJefatura();
-              else if (pId === 'sec-jef-pendientes') renderizarPendientesJefatura_();
-              else if (pId === 'sec-jef-aprobados') renderizarAprobadosJefatura_();
-              else if (pId === 'sec-jef-ranking') renderizarRankingJefatura_();
-              else if (pId === 'sec-jef-reprobados') renderizarReprobadosJefatura_();
-            }
-          })
-          .withFailureHandler(() => {
-            if (titJef) titJef.textContent = `🎓 Jefatura de Curso: ${data.docente.jefatura} (sin conexión)`;
-          })
-          .obtenerDatosJefaturaDocente(data.docente.jefatura);
-      }
-    }
-
-    function contarEvaluacionesEstaSemana(cal) {
-      const hoy = new Date();
-      hoy.setHours(0,0,0,0);
-      const dia = (hoy.getDay() + 6) % 7;
-      const lun = new Date(hoy); lun.setDate(hoy.getDate() - dia);
-      const dom = new Date(lun); dom.setDate(lun.getDate() + 6);
-      dom.setHours(23,59,59,999);
-
-      return cal.filter(ev => {
-        const dmy = normalizarDMY(ev.fecha).split('/');
-        if (dmy.length !== 3) return false;
-        const dt = new Date(Number(dmy[2]), Number(dmy[1]) - 1, Number(dmy[0]));
-        return dt >= lun && dt <= dom;
-      }).length;
-    }
-
-    function renderizarPortal(data) {
-      DATOS_DOC = data;
-      document.getElementById('estado-screen').style.display = 'none';
-      document.getElementById('docente-screen').style.display = 'block';
-
-      const doc = data.docente || {};
-      const asigs = Array.isArray(data.asignaciones) ? data.asignaciones : [];
-      const lics  = Array.isArray(data.licencias) ? data.licencias : [];
-      const cal   = Array.isArray(data.calendario) ? data.calendario : [];
-
-      document.getElementById('doc-nombre').textContent = doc.nombre || 'Docente';
-      document.getElementById('doc-rut').textContent = 'RUT: ' + (doc.rut || '-');
-      document.getElementById('doc-pill').textContent = doc.jefatura ? ('Jefatura: ' + doc.jefatura) : 'Docente';
-
-      const asigsUnicas = [...new Set(asigs.map(a => a.asignatura).filter(Boolean))];
-      document.getElementById('doc-asig-hero').textContent = asigsUnicas.length
-        ? ('Docente · ' + asigsUnicas.join(' · '))
-        : 'Docente';
-
-      document.getElementById('kpi-lic').textContent = lics.length;
-      document.getElementById('kpi-eval-sem').textContent = contarEvaluacionesEstaSemana(cal);
-      actualizarKpiPendientes_();
-
-      const bSide = document.getElementById('badge-lic-side');
-      if (lics.length > 0) {
-        bSide.textContent = lics.length;
-        bSide.style.display = 'inline-block';
-      } else {
-        bSide.style.display = 'none';
-      }
-
-      const tieneJef = Boolean(doc.jefatura && String(doc.jefatura).trim());
-      const navBtnJef = document.getElementById('nav-btn-jefatura');
-      const mobBtnJef = document.getElementById('mob-btn-jefatura');
-      const badgeJef  = document.getElementById('badge-jef-side');
-      if (navBtnJef) navBtnJef.style.display = tieneJef ? 'flex' : 'none';
-      if (mobBtnJef) mobBtnJef.style.display = tieneJef ? 'flex' : 'none';
-      if (badgeJef)  badgeJef.textContent = tieneJef ? doc.jefatura : '';
-      if (tieneJef) inicializarVistaJefatura();
-
-      renderizarCursos(asigs);
-      if (data.cargaDiferida) {
-        document.getElementById('lic-cards-grid').innerHTML = '<p class="empty-msg">Cargando licencias médicas...</p>';
-      } else {
-        renderizarLicencias(lics, cal);
-      }
-      llenarSelectorCursosCal(asigs);
-      renderizarCalendarioMensual();
-
-      if (asigs.length > 0 && !CURSO_SEL) {
-        const firstCard = document.querySelector('#cursos-grid .curso-card');
-        seleccionarCurso(asigs[0].curso, asigs[0].asignatura, firstCard);
-      }
-    }
-
-    function renderizarCursos(asigs) {
-      const grid = document.getElementById('cursos-grid');
-      if (asigs.length === 0) {
-        grid.innerHTML = '<p class="empty-msg">No tienes cursos o asignaturas asignadas.</p>';
-        return;
-      }
-      const colores = ['c-blue', 'c-teal', 'c-amber', 'c-purple'];
-      grid.innerHTML = asigs.map((a, idx) => `
-        <button type="button" class="curso-card ${colores[idx % 4]}"
-                onclick="seleccionarCurso('${esc(a.curso)}','${esc(a.asignatura)}', this)">
-          <div class="curso-card-tag">${esc(a.curso)}</div>
-          <div class="curso-card-asig">${esc(a.asignatura)}</div>
-        </button>`).join('');
-    }
-
-    function seleccionarCurso(curso, asig, btnEl) {
-      CURSO_SEL = curso;
-      ASIG_SEL  = asig;
-      if (btnEl) {
-        document.querySelectorAll('.curso-card').forEach(el => el.classList.remove('selected'));
-        btnEl.classList.add('selected');
-      }
-
-      const clave = curso + '||' + asig;
-      const mapa = DATOS_DOC.datosAsignaturasDocente || {};
-      const cargando = DATOS_DOC.cargaDiferida && !Object.prototype.hasOwnProperty.call(mapa, clave);
-      const lista = mapa[clave] || [];
-
-      document.getElementById('detalle-asig-card').style.display = 'block';
-      document.getElementById('detalle-asig-titulo').textContent = `📘 ${asig} — ${curso}`;
-
-      const tbody = document.getElementById('tbody-notas');
-      if (cargando) {
-        tbody.innerHTML = '<tr><td colspan="4" class="empty-msg center">Cargando calificaciones...</td></tr>';
-        document.getElementById('sub-pendientes').innerHTML = '<p class="empty-msg">Cargando calificaciones...</p>';
-        document.getElementById('sub-citacion').innerHTML = '<p class="empty-msg">Cargando calificaciones...</p>';
-        return;
-      }
-
-      if (lista.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" class="empty-msg center">Sin datos registrados para esta asignatura.</td></tr>';
-      } else {
-        tbody.innerHTML = lista.map(est => {
-          const notasHtml = (est.notas || []).map(n => {
-            const num = parseNota(n);
-            const cls = String(n).toUpperCase() === 'P' ? 'pend' : (!isNaN(num) && num < 4 ? 'roja' : '');
-            return `<span class="nota-chip ${cls}">${esc(n)}</span>`;
-          }).join('') || '<span class="empty-msg">-</span>';
-
-          const pNum = parseNota(est.promedioEst);
-          const pCls = (!isNaN(pNum) && pNum < 4) ? 'roja' : '';
-          return `
-            <tr>
-              <td class="center">${esc(est.numLista)}</td>
-              <td><strong>${esc(est.nombre)}</strong></td>
-              <td>${notasHtml}</td>
-              <td class="center"><span class="nota-chip ${pCls}">${esc(est.promedioEst || 'S/N')}</span></td>
-            </tr>`;
-        }).join('');
-      }
-
-      const pend = lista.filter(e => (e.notas || []).some(n => String(n).toUpperCase().trim() === 'P'));
-      document.getElementById('sub-pendientes').innerHTML = pend.length === 0
-        ? '<p class="empty-msg">No hay calificaciones pendientes (P) en este curso.</p>'
-        : pend.map(e => `<div class="lic-item alerta"><strong>${esc(e.numLista)}. ${esc(e.nombre)}</strong> — Tiene evaluación(es) pendiente(s) (P).</div>`).join('');
-
-      const rojos = lista.filter(e => { const n = parseNota(e.promedioEst); return !isNaN(n) && n < 4; });
-      document.getElementById('sub-citacion').innerHTML = rojos.length === 0
-        ? '<p class="empty-msg">No hay estudiantes con promedio rojo (&lt; 4,0).</p>'
-        : rojos.map(e => `<div class="lic-item alerta"><strong>${esc(e.numLista)}. ${esc(e.nombre)}</strong> — Promedio: <strong style="color:#dc2626;">${esc(e.promedioEst)}</strong></div>`).join('');
-
-      renderizarGrafico(lista);
-    }
-
-    function abrirSubirCalificaciones() {
-      if (typeof window.abrirNotasDocente === 'function') {
-        window.abrirNotasDocente(CURSO_SEL, ASIG_SEL);
-      } else {
-        alert('El editor "Subir calificaciones" requiere que el archivo NotasDocente.html y Notas.gs estén agregados en este proyecto de Portal Docente.');
-      }
-    }
-
-    function renderizarGrafico(lista) {
-      const ctx = document.getElementById('chart-desempeno').getContext('2d');
-      if (CHART_INST) CHART_INST.destroy();
-      const rangos = [0, 0, 0, 0];
-      lista.forEach(e => {
-        const n = parseNota(e.promedioEst);
-        if (isNaN(n)) return;
-        if (n < 4) rangos[0]++;
-        else if (n < 5) rangos[1]++;
-        else if (n < 6) rangos[2]++;
-        else rangos[3]++;
-      });
-      CHART_INST = new Chart(ctx, {
-        type: 'bar',
-        data: {
-          labels: ['1,0 – 3,9', '4,0 – 4,9', '5,0 – 5,9', '6,0 – 7,0'],
-          datasets: [{
-            label: 'Estudiantes',
-            data: rangos,
-            backgroundColor: ['#ef4444', '#f59e0b', '#3b82f6', '#10b981'],
-            borderRadius: 8
-          }]
-        },
-        options: {
-          responsive: true,
-          plugins: { legend: { display: false } },
-          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
-        }
-      });
-    }
-
-    function inicializarVistaJefatura() {
-      if (!DATOS_DOC || !DATOS_DOC.docente || !DATOS_DOC.docente.jefatura) return;
-      const cursoJef = String(DATOS_DOC.docente.jefatura).trim();
-      const estudiantes = Array.isArray(DATOS_DOC.estudiantesJefatura) ? DATOS_DOC.estudiantesJefatura : [];
-
-      document.getElementById('jef-titulo-curso').textContent =
-        `🎓 Jefatura de Curso: ${cursoJef} (${estudiantes.length} estudiantes)`;
-
-      const sel = document.getElementById('select-jef-estudiante');
-      if (sel) {
-        sel.innerHTML = estudiantes.map((est, idx) =>
-          `<option value="${idx}">${esc(est.numLista || (idx + 1))}. ${esc(est.nombre)}</option>`
-        ).join('');
-      }
-    }
-
-    function toggleSeccionJefatura(panelId, btn) {
-      const panel = document.getElementById(panelId);
-      if (!panel) return;
-      const yaVisible = panel.style.display === 'block';
-
-      document.querySelectorAll('#jef-modulo-wrapper .jef-panel').forEach(p => p.style.display = 'none');
-      document.querySelectorAll('#jef-modulo-wrapper .jef-action-btn').forEach(b => b.classList.remove('active'));
-
-      if (yaVisible) return;
-
-      panel.style.display = 'block';
-      if (btn) btn.classList.add('active');
-
-      if (panelId === 'sec-jef-individual') renderizarBoletinJefatura();
-      else if (panelId === 'sec-jef-pendientes') renderizarPendientesJefatura_();
-      else if (panelId === 'sec-jef-aprobados') renderizarAprobadosJefatura_();
-      else if (panelId === 'sec-jef-ranking') renderizarRankingJefatura_();
-      else if (panelId === 'sec-jef-reprobados') renderizarReprobadosJefatura_();
-    }
-
-    function renderizarBoletinJefatura() {
-      const cont = document.getElementById('contenedor-boletin-jefatura');
-      const sel = document.getElementById('select-jef-estudiante');
-      if (!cont || !sel) return;
-
-      const lista = (DATOS_DOC && Array.isArray(DATOS_DOC.estudiantesJefatura)) ? DATOS_DOC.estudiantesJefatura : [];
-      const est = lista[Number(sel.value || 0)];
-      if (!est) {
-        cont.innerHTML = '<div class="jef-empty">No hay datos de boletín disponibles para este estudiante.</div>';
-        return;
-      }
-
-      const filasHtml = (est.filas || []).map(f => {
-        const notasHtml = (f.notas || []).map(n => {
-          const s = String(n).trim();
-          const num = parseNota(s);
-          const cls = s.toUpperCase() === 'P' ? 'pend' : (!isNaN(num) && num < 4 ? 'roja' : '');
-          return `<span class="jef-pill ${cls}">${esc(s)}</span>`;
-        }).join('') || '<span style="color:#94a3b8;">-</span>';
-
-        const pEst = parseNota(f.promedioEst);
-        const pCls = (!isNaN(pEst) && pEst < 4) ? 'color:#dc2626;' : 'color:#1d4ed8;';
-        return `<tr>
-          <td style="${f.esSub ? 'padding-left:24px;font-style:italic;' : 'font-weight:700;'}">${esc(f.asignatura)}</td>
-          <td>${notasHtml}</td>
-          <td class="jef-center" style="font-weight:800;${pCls}">${esc((f.concepto ? f.concepto + ' ' : '') + (f.promedioEst || 'S/N'))}</td>
-          <td class="jef-center">${esc(f.promedioCurso || '-')}</td>
-        </tr>`;
-      }).join('');
-
-      const pgNum = parseNota(est.promedioGeneralEst);
-      const pgCls = (!isNaN(pgNum) && pgNum < 4) ? 'color:#dc2626;' : 'color:#1d4ed8;';
-
-      cont.innerHTML = `
-        <div class="jef-table-wrap">
-          <table class="jef-table">
-            <thead>
-              <tr>
-                <th>Asignatura</th>
-                <th>Calificaciones</th>
-                <th class="jef-center">Prom. Est.</th>
-                <th class="jef-center">Prom. Curso</th>
-              </tr>
-            </thead>
-            <tbody>${filasHtml}</tbody>
-            <tfoot>
-              <tr style="background:#f1f5f9;">
-                <td colspan="2"><strong>PROMEDIO GENERAL</strong></td>
-                <td class="jef-center" style="font-weight:800;${pgCls}">${esc(est.promedioGeneralEst || 'S/N')}</td>
-                <td class="jef-center"><strong>${esc(est.promedioGeneralCurso || '-')}</strong></td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-        <div class="jef-obs-box"><strong>Observaciones:</strong> ${esc(est.observaciones || 'Sin observaciones registradas.')}</div>`;
-    }
-
-    function renderizarPendientesJefatura_() {
-      const cont = document.getElementById('cont-jef-pendientes');
-      const lista = (DATOS_DOC && Array.isArray(DATOS_DOC.estudiantesJefatura)) ? DATOS_DOC.estudiantesJefatura : [];
-      const hallazgos = [];
-
-      lista.forEach(est => {
-        const detalle = [];
-        (est.filas || []).forEach(f => {
-          const cantP = (f.notas || []).filter(n => String(n).trim().toUpperCase() === 'P').length;
-          if (cantP > 0) detalle.push({ asig: f.asignatura, cant: cantP });
-        });
-        if (detalle.length > 0) hallazgos.push({ est, detalle });
-      });
-
-      if (hallazgos.length === 0) {
-        cont.innerHTML = '<div class="jef-empty">🎉 No hay calificaciones pendientes (P) registradas en el curso.</div>';
-        return;
-      }
-
-      cont.innerHTML = `
-        <div class="jef-table-wrap"><table class="jef-table">
-          <thead><tr><th class="jef-center" style="width:65px;">N°</th><th>Estudiante</th><th>Asignaturas con P</th></tr></thead>
-          <tbody>${hallazgos.map(h => {
-            const badges = h.detalle.map(d => `<span class="jef-pill pend">${esc(d.asig)} (${d.cant} P)</span>`).join('');
-            return `<tr><td class="jef-center">${esc(h.est.numLista)}</td><td><strong>${esc(h.est.nombre)}</strong></td><td>${badges}</td></tr>`;
-          }).join('')}</tbody>
-        </table></div>`;
-    }
-
-    function renderizarAprobadosJefatura_() {
-      const cont = document.getElementById('cont-jef-aprobados');
-      let stats = [];
-
-      if (DATOS_DOC && Array.isArray(DATOS_DOC.statsActaJefatura) && DATOS_DOC.statsActaJefatura.length > 0) {
-        stats = DATOS_DOC.statsActaJefatura;
-      } else if (DATOS_DOC && DATOS_DOC.statsActaJefatura && Array.isArray(DATOS_DOC.statsActaJefatura.asignaturas)) {
-        stats = DATOS_DOC.statsActaJefatura.asignaturas;
-      } else {
-        const mapa = {};
-        ((DATOS_DOC && DATOS_DOC.estudiantesJefatura) || []).forEach(est => {
-          (est.filas || []).forEach(f => {
-            if (f.esSub) return;
-            const p = parseNota(f.promedioEst);
-            if (isNaN(p)) return;
-            const key = String(f.asignatura || '').trim();
-            if (!key) return;
-            if (!mapa[key]) mapa[key] = { asignatura: key, aprobados: 0, reprobados: 0 };
-            if (p >= 4) mapa[key].aprobados++; else mapa[key].reprobados++;
-          });
-        });
-        stats = Object.keys(mapa).map(k => mapa[k]);
-      }
-
-      if (stats.length === 0) {
-        document.getElementById('jef-chart-aprob-wrap').style.display = 'none';
-        cont.innerHTML = '<div class="jef-empty">Aún no hay suficientes promedios para calcular aprobados y reprobados por asignatura.</div>';
-        return;
-      }
-
-      document.getElementById('jef-chart-aprob-wrap').style.display = 'block';
-      if (JEF_CHART_APROB) { try { JEF_CHART_APROB.destroy(); } catch (e) {} JEF_CHART_APROB = null; }
-
-      const cv = document.getElementById('chart-jef-aprobados');
-      if (cv && typeof Chart !== 'undefined') {
-        JEF_CHART_APROB = new Chart(cv.getContext('2d'), {
-          type: 'bar',
-          data: {
-            labels: stats.map(s => s.asignatura),
-            datasets: [
-              { label: 'Aprobados (≥4,0)', data: stats.map(s => Number(s.aprobados || 0)), backgroundColor: '#10b981', borderRadius: 6 },
-              { label: 'Reprobados (<4,0)', data: stats.map(s => Number(s.reprobados || 0)), backgroundColor: '#ef4444', borderRadius: 6 }
-            ]
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            scales: { y: { beginAtZero: true, ticks: { precision: 0, stepSize: 1 } } }
-          }
-        });
-      }
-
-      cont.innerHTML = `
-        <div class="jef-table-wrap"><table class="jef-table">
-          <thead><tr><th>Asignatura</th><th class="jef-center">Aprobados</th><th class="jef-center">Reprobados</th><th class="jef-center">% Aprobación</th></tr></thead>
-          <tbody>${stats.map(s => {
-            const ap = Number(s.aprobados || 0), rep = Number(s.reprobados || 0), tot = ap + rep;
-            const pct = tot > 0 ? Math.round((ap / tot) * 100) + '%' : '-';
-            return `<tr>
-              <td><strong>${esc(s.asignatura)}</strong></td>
-              <td class="jef-center"><span class="jef-pill ok">${ap}</span></td>
-              <td class="jef-center"><span class="jef-pill ${rep > 0 ? 'roja' : ''}">${rep}</span></td>
-              <td class="jef-center"><strong>${pct}</strong></td>
-            </tr>`;
-          }).join('')}</tbody>
-        </table></div>`;
-    }
-
-    function renderizarRankingJefatura_() {
-      const cont = document.getElementById('cont-jef-ranking');
-      const lista = ((DATOS_DOC && DATOS_DOC.estudiantesJefatura) || []).map(est => ({
-        est, prom: parseNota(est.promedioGeneralEst)
-      })).sort((a, b) => {
-        if (isNaN(a.prom) && isNaN(b.prom)) return 0;
-        if (isNaN(a.prom)) return 1;
-        if (isNaN(b.prom)) return -1;
-        return b.prom - a.prom;
-      });
-
-      if (lista.length === 0) {
-        cont.innerHTML = '<div class="jef-empty">No hay datos para mostrar el ranking.</div>';
-        return;
-      }
-
-      cont.innerHTML = `
-        <div class="jef-table-wrap"><table class="jef-table">
-          <thead><tr><th class="jef-center" style="width:70px;">Pos.</th><th class="jef-center" style="width:65px;">N°</th><th>Estudiante</th><th class="jef-center">Promedio Gral.</th></tr></thead>
-          <tbody>${lista.map((item, idx) => {
-            const medalla = !isNaN(item.prom) ? (idx === 0 ? '🥇 ' : idx === 1 ? '🥈 ' : idx === 2 ? '🥉 ' : '') : '';
-            const cls = (!isNaN(item.prom) && item.prom < 4) ? 'roja' : (!isNaN(item.prom) ? 'ok' : '');
-            return `<tr>
-              <td class="jef-center"><strong>${medalla}${idx + 1}°</strong></td>
-              <td class="jef-center">${esc(item.est.numLista)}</td>
-              <td><strong>${esc(item.est.nombre)}</strong></td>
-              <td class="jef-center"><span class="jef-pill ${cls}">${fmtNota(item.prom)}</span></td>
-            </tr>`;
-          }).join('')}</tbody>
-        </table></div>`;
-    }
-
-    function renderizarReprobadosJefatura_() {
-      const cont = document.getElementById('cont-jef-reprobados');
-      const lista = (DATOS_DOC && Array.isArray(DATOS_DOC.estudiantesJefatura)) ? DATOS_DOC.estudiantesJefatura : [];
-      const enRiesgo = [];
-
-      lista.forEach(est => {
-        const pg = parseNota(est.promedioGeneralEst);
-        const rojas = (est.filas || []).filter(f => {
-          if (f.esSub) return false;
-          const p = parseNota(f.promedioEst);
-          return !isNaN(p) && p < 4;
-        }).map(f => `${f.asignatura} (${f.promedioEst})`);
-
-        if ((!isNaN(pg) && pg < 4) || rojas.length > 0) {
-          enRiesgo.push({ est, pg, rojas });
-        }
-      });
-
-      if (enRiesgo.length === 0) {
-        cont.innerHTML = '<div class="jef-empty">✅ Ningún estudiante presenta promedios rojos (&lt; 4,0) actualmente.</div>';
-        return;
-      }
-
-      cont.innerHTML = `
-        <div class="jef-table-wrap"><table class="jef-table">
-          <thead><tr><th class="jef-center" style="width:65px;">N°</th><th>Estudiante</th><th class="jef-center">Prom. Gral.</th><th>Asignaturas en rojo (&lt; 4,0)</th></tr></thead>
-          <tbody>${enRiesgo.map(r => {
-            const badges = r.rojas.map(txt => `<span class="jef-pill roja">${esc(txt)}</span>`).join('') || '<span style="color:#64748b;">-</span>';
-            const pgCls = (!isNaN(r.pg) && r.pg < 4) ? 'roja' : '';
-            return `<tr>
-              <td class="jef-center">${esc(r.est.numLista)}</td>
-              <td><strong>${esc(r.est.nombre)}</strong></td>
-              <td class="jef-center"><span class="jef-pill ${pgCls}">${fmtNota(r.pg)}</span></td>
-              <td>${badges}</td>
-            </tr>`;
-          }).join('')}</tbody>
-        </table></div>`;
-    }
-
-    function imprimirCalendarioJefatura1Sem() {
-      if (!DATOS_DOC || !DATOS_DOC.docente || !DATOS_DOC.docente.jefatura) {
-        alert('No tienes un curso de jefatura asignado.');
-        return;
-      }
-      const cursoJef = DATOS_DOC.docente.jefatura;
-      const cursoNorm = normTxt(cursoJef);
-      const profJef = DATOS_DOC.docente.nombre || '';
-      const anio = new Date().getFullYear();
-
-      const evalsSem = (DATOS_DOC.calendario || []).filter(ev => {
-        if (normTxt(ev.curso) !== cursoNorm) return false;
-        const f = parseFechaDMYObj(ev.fecha);
-        return f && f.getMonth() >= 2 && f.getMonth() <= 6;
-      }).sort((a, b) => {
-        const fa = parseFechaDMYObj(a.fecha), fb = parseFechaDMYObj(b.fecha);
-        return (fa ? fa.getTime() : 0) - (fb ? fb.getTime() : 0);
-      });
-
-      const nombresMeses = { 2: 'MARZO', 3: 'ABRIL', 4: 'MAYO', 5: 'JUNIO', 6: 'JULIO' };
-      const porMes = { 2: [], 3: [], 4: [], 5: [], 6: [] };
-      evalsSem.forEach(ev => {
-        const f = parseFechaDMYObj(ev.fecha);
-        if (f && porMes[f.getMonth()]) porMes[f.getMonth()].push(ev);
-      });
-
-      const bloquesMesHTML = [2, 3, 4, 5, 6].map(m => {
-        const lista = porMes[m];
-        const filas = lista.length === 0
-          ? '<tr><td colspan="3" style="text-align:center;color:#94a3b8;font-style:italic;">Sin evaluaciones registradas</td></tr>'
-          : lista.map(ev => `<tr>
-              <td style="width:62px;font-weight:700;text-align:center;color:#0f1f44;white-space:nowrap;">${esc(String(ev.fecha || '').slice(0, 5))}</td>
-              <td style="font-weight:700;width:34%;">${esc(ev.asignatura || '')}</td>
-              <td>${esc(ev.detalle || 'Evaluación programada')}</td>
-            </tr>`).join('');
-        return `<div class="imp-mes-card"><div class="imp-mes-titulo">${nombresMeses[m]} ${anio}</div><table><tbody>${filas}</tbody></table></div>`;
-      }).join('');
-
-      const cont = document.getElementById('area-impresion-calendario-jef');
-      cont.innerHTML = `
-        <div class="imp-cal-header">
-          <div>
-            <h1>CALENDARIO DE EVALUACIONES — PRIMER SEMESTRE ${anio}</h1>
-            <div class="sub">Colegio Los Agustinos • Profesor(a) Jefe: <strong>${esc(profJef)}</strong></div>
-          </div>
-          <div class="imp-cal-badge">${esc(cursoJef)}</div>
-        </div>
-        <div class="imp-cal-grid">${bloquesMesHTML}</div>
-        <div class="imp-cal-footer">
-          <span>Total de evaluaciones (Marzo – Julio): <strong>${evalsSem.length}</strong></span>
-          <span>Emitido desde Portal Académico</span>
-        </div>`;
-
-      document.body.classList.add('imp-cal-jef');
-      const limpiarCal = () => {
-        document.body.classList.remove('imp-cal-jef');
-        window.removeEventListener('afterprint', limpiarCal);
-      };
-      window.addEventListener('afterprint', limpiarCal);
-      setTimeout(() => window.print(), 100);
-    }
-
-    function imprimirTodosLosInformesJefatura() {
-      const data = DATOS_DOC || {};
-      const ests = Array.isArray(data.estudiantesJefatura) ? data.estudiantesJefatura : [];
-      if (!ests.length) {
-        alert('Aún no hay estudiantes cargados en Jefatura.');
-        return;
-      }
-
-      const curso = (data.docente && data.docente.jefatura) ? data.docente.jefatura : '';
-      const profJefe = (data.docente && data.docente.nombre) ? data.docente.nombre : '';
-
-      const esRoja = v => {
-        const n = parseFloat(String(v || '').replace(',', '.'));
-        return !isNaN(n) && n > 0 && n < 4.0;
-      };
-
-      const area = document.getElementById('area-impresion-informes-jef');
-      const hojasHTML = ests.map(est => {
-        const filasHTML = (est.filas || []).map(f => {
-          const notas = Array.isArray(f.notas) ? f.notas : [];
-          const tdsNotas = [];
-          for (let i = 0; i < 10; i++) {
-            const val = notas[i] || '';
-            tdsNotas.push(`<td style="text-align:center; border:1px solid #cbd5e1; padding:4px 2px; font-size:11px; ${esRoja(val) ? 'color:#dc2626;font-weight:700;' : ''}">${esc(val)}</td>`);
-          }
-          const pEst = f.promedioEst || '';
-          const pCur = f.promedioCurso || '';
-          return `
-            <tr>
-              <td style="border:1px solid #cbd5e1; padding:4px 6px; font-size:11px; ${f.esSub ? 'padding-left:16px;color:#475569;' : 'font-weight:600;'}">${esc(f.asignatura)}</td>
-              ${tdsNotas.join('')}
-              <td style="text-align:center; border:1px solid #cbd5e1; padding:4px 4px; font-size:11px; font-weight:700; ${esRoja(pEst) ? 'color:#dc2626;' : ''}">${esc(pEst || f.concepto || '')}</td>
-              <td style="text-align:center; border:1px solid #cbd5e1; padding:4px 4px; font-size:11px; color:#475569;">${esc(pCur)}</td>
-            </tr>`;
-        }).join('');
-
-        return `
-          <div class="hoja-inf-jef">
-            <div style="display:flex; align-items:center; gap:14px; border-bottom:2px solid #1e3a8a; padding-bottom:10px; margin-bottom:12px;">
-              <img src="${LOGO_COLEGIO_URL}" alt="Logo" style="width:62px; height:62px; object-fit:contain;">
-              <div>
-                <div style="font-size:15px; font-weight:800; color:#1e3a8a;">COLEGIO LOS AGUSTINOS Talca</div>
-                <div style="font-size:11px; color:#475569;">RBD: 16678 • Talca</div>
-                <div style="font-size:13px; font-weight:700; color:#0f172a; margin-top:4px;">${esc(est.tituloSemestre || 'INFORME DE EVALUACIÓN - PRIMER SEMESTRE')}</div>
-              </div>
-            </div>
-
-            <table style="width:100%; border-collapse:collapse; margin-bottom:12px; font-size:12px;">
-              <tr>
-                <td style="border:1px solid #cbd5e1; padding:5px 8px; background:#f8fafc; width:14%;"><strong>NOMBRE</strong></td>
-                <td style="border:1px solid #cbd5e1; padding:5px 8px; width:56%;">${esc(est.nombre)}</td>
-                <td style="border:1px solid #cbd5e1; padding:5px 8px; background:#f8fafc; width:12%;"><strong>N° LISTA</strong></td>
-                <td style="border:1px solid #cbd5e1; padding:5px 8px; text-align:center;">${esc(est.numLista)}</td>
-              </tr>
-              <tr>
-                <td style="border:1px solid #cbd5e1; padding:5px 8px; background:#f8fafc;"><strong>R.U.N.</strong></td>
-                <td style="border:1px solid #cbd5e1; padding:5px 8px;">${esc(est.rut || '—')}</td>
-                <td style="border:1px solid #cbd5e1; padding:5px 8px; background:#f8fafc;"><strong>CURSO</strong></td>
-                <td style="border:1px solid #cbd5e1; padding:5px 8px; text-align:center;">${esc(est.curso || curso)}</td>
-              </tr>
-            </table>
-
-            <table style="width:100%; border-collapse:collapse; margin-bottom:10px;">
-              <thead>
-                <tr style="background:#e2e8f0;">
-                  <th style="border:1px solid #94a3b8; padding:5px 6px; text-align:left; font-size:11px; width:34%;">ASIGNATURAS</th>
-                  <th colspan="10" style="border:1px solid #94a3b8; padding:5px 4px; text-align:center; font-size:11px;">CALIFICACIONES</th>
-                  <th style="border:1px solid #94a3b8; padding:5px 4px; text-align:center; font-size:10px; width:9%;">PROM. EST.</th>
-                  <th style="border:1px solid #94a3b8; padding:5px 4px; text-align:center; font-size:10px; width:9%;">PROM. CURSO</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${filasHTML}
-                <tr style="background:#f1f5f9; font-weight:800;">
-                  <td colspan="11" style="border:1px solid #94a3b8; padding:5px 8px; text-align:right; font-size:11px;">PROMEDIO GENERAL</td>
-                  <td style="border:1px solid #94a3b8; padding:5px 4px; text-align:center; font-size:12px; ${esRoja(est.promedioGeneralEst) ? 'color:#dc2626;' : ''}">${esc(est.promedioGeneralEst || 'S/N')}</td>
-                  <td style="border:1px solid #94a3b8; padding:5px 4px; text-align:center; font-size:12px;">${esc(est.promedioGeneralCurso || '-')}</td>
-                </tr>
-              </tbody>
-            </table>
-
-            ${est.observaciones ? `<div style="border:1px solid #cbd5e1; padding:6px 8px; font-size:11px; margin-bottom:12px;"><strong>Observaciones:</strong> ${esc(est.observaciones)}</div>` : ''}
-
-            <div style="margin-top:auto; padding-top:42px; display:flex; justify-content:space-around; text-align:center; font-size:11px;">
-              <div style="width:40%; border-top:1px solid #0f172a; padding-top:5px;">
-                <div style="font-weight:700;">${esc(profJefe || 'Profesor(a) Jefe')}</div>
-                <div style="color:#475569;">Profesor(a) Jefe</div>
-              </div>
-              <div style="width:40%; border-top:1px solid #0f172a; padding-top:5px;">
-                <div style="font-weight:700;">Prof. Alejandra Diaz</div>
-                <div style="color:#475569;">Unidad Técnico Pedagógica</div>
-              </div>
-            </div>
-          </div>`;
-      }).join('');
-
-      area.innerHTML = hojasHTML;
-
-      document.body.classList.add('imp-inf-jef');
-      const limpiar = () => {
-        document.body.classList.remove('imp-inf-jef');
-        window.removeEventListener('afterprint', limpiar);
-      };
-      window.addEventListener('afterprint', limpiar);
-      setTimeout(() => window.print(), 100);
-    }
-
-    function renderizarLicencias(lics, cal) {
-      LIC_LISTA_ACTUAL = Array.isArray(lics) ? lics : [];
-      LIC_CAL_ACTUAL = Array.isArray(cal) ? cal : [];
-
-      const grid = document.getElementById('lic-cards-grid');
-      if (LIC_LISTA_ACTUAL.length === 0) {
-        grid.innerHTML = '<p class="empty-msg">No hay licencias médicas registradas para tus cursos.</p>';
-        document.getElementById('lic-detalle-panel').style.display = 'none';
-        return;
-      }
-
-      grid.innerHTML = LIC_LISTA_ACTUAL.map((l, idx) => {
-        const ini = parseFechaDMYObj(l.fechaInicio);
-        const fin = parseFechaDMYObj(l.fechaTermino);
-        const evalsCurso = LIC_CAL_ACTUAL.filter(ev => normTxt(ev.curso) === normTxt(l.curso));
-        const coincidencias = (ini && fin)
-          ? evalsCurso.filter(ev => {
-              const fEv = parseFechaDMYObj(ev.fecha);
-              return fEv && fEv >= ini && fEv <= fin;
-            }).length
-          : 0;
-
-        const estadoHtml = coincidencias > 0
-          ? `<div class="lic-card-estado alerta">⚠️ Coincide con ${coincidencias} evaluación(es)</div>`
-          : `<div class="lic-card-estado">📄 ${esc(l.tipoLicencia || 'Licencia Médica')}</div>`;
-
-        return `
-          <button type="button" class="lic-card-btn ${idx === LIC_SEL_IDX ? 'selected' : ''}" onclick="abrirDetalleLicencia(${idx})">
-            <div class="lic-card-curso">${esc(l.curso)}</div>
-            <div class="lic-card-nombre">${esc(l.estudiante)}</div>
-            <div class="lic-card-fechas">📅 ${esc(l.fechaInicio)} al ${esc(l.fechaTermino)}</div>
-            ${estadoHtml}
-          </button>`;
-      }).join('');
-
-      if (LIC_SEL_IDX === -1 && LIC_LISTA_ACTUAL.length > 0) {
-        abrirDetalleLicencia(0);
-      } else if (LIC_SEL_IDX >= 0 && LIC_SEL_IDX < LIC_LISTA_ACTUAL.length) {
-        abrirDetalleLicencia(LIC_SEL_IDX);
-      }
-    }
-
-    function abrirDetalleLicencia(idx) {
-      const l = LIC_LISTA_ACTUAL[idx];
-      if (!l) return;
-      LIC_SEL_IDX = idx;
-
-      document.querySelectorAll('#lic-cards-grid .lic-card-btn').forEach((b, i) => {
-        b.classList.toggle('selected', i === idx);
-      });
-
-      document.getElementById('lic-detalle-panel').style.display = 'block';
-      document.getElementById('lic-detalle-titulo').textContent = `🏥 Licencia Médica — ${l.estudiante}`;
-
-      document.getElementById('lic-info-box').innerHTML = `
-        <div class="lic-info-row">
-          <div class="lic-info-label">Estudiante</div>
-          <div class="lic-info-val">${esc(l.estudiante)}</div>
-        </div>
-        <div class="lic-info-row">
-          <div class="lic-info-label">Curso</div>
-          <div class="lic-info-val">${esc(l.curso)}</div>
-        </div>
-        <div class="lic-info-row">
-          <div class="lic-info-label">Tipo / Motivo de Licencia</div>
-          <div class="lic-info-val motivo">${esc(l.tipoLicencia || 'Certificado Médico')}</div>
-        </div>
-        <div class="lic-info-row">
-          <div class="lic-info-label">Periodo de Reposo Médico</div>
-          <div class="lic-info-val">Desde ${esc(l.fechaInicio)} hasta ${esc(l.fechaTermino)}</div>
-        </div>
-        <div class="lic-info-row">
-          <div class="lic-info-label">Observación de Inspectoría</div>
-          <div class="lic-info-val" style="font-weight:500; color:#334155;">${esc(l.observacion || 'Sin observaciones adicionales registradas por Inspectoría.')}</div>
-        </div>`;
-
-      const ini = parseFechaDMYObj(l.fechaInicio);
-      const fin = parseFechaDMYObj(l.fechaTermino);
-      const evalsCurso = LIC_CAL_ACTUAL.filter(ev => normTxt(ev.curso) === normTxt(l.curso));
-
-      const evalsBox = document.getElementById('lic-evals-box');
-      if (evalsCurso.length === 0) {
-        evalsBox.innerHTML = '<p class="empty-msg">Sin evaluaciones programadas para este curso.</p>';
-      } else {
-        evalsBox.innerHTML = evalsCurso.map(ev => {
-          const fEv = parseFechaDMYObj(ev.fecha);
-          const coincide = (ini && fin && fEv && fEv >= ini && fEv <= fin);
-          return `
-            <div class="lic-eval-item ${coincide ? 'coincide' : ''}">
-              <div style="font-weight:700; color:${coincide ? '#dc2626' : '#1d4ed8'};">
-                ${coincide ? '⚠️ COINCIDE CON REPOSO' : '📌 EVALUACIÓN PROGRAMADA'} • ${esc(ev.fecha)}
-              </div>
-              <div style="font-weight:800; margin-top:2px;">${esc(ev.asignatura)}</div>
-              <div style="color:#475569;">${esc(ev.detalle || '')}</div>
-            </div>`;
-        }).join('');
-      }
-
-      if (ini) {
-        LIC_CAL_ANIO = ini.getFullYear();
-        LIC_CAL_MES = ini.getMonth();
-      }
-      renderizarCalendarioLicencia();
-    }
-
-    function moverMesLic(delta) {
-      LIC_CAL_MES += delta;
-      if (LIC_CAL_MES < 0) { LIC_CAL_MES = 11; LIC_CAL_ANIO--; }
-      if (LIC_CAL_MES > 11) { LIC_CAL_MES = 0; LIC_CAL_ANIO++; }
-      renderizarCalendarioLicencia();
-    }
-
-    function renderizarCalendarioLicencia() {
-      const l = LIC_LISTA_ACTUAL[LIC_SEL_IDX];
-      if (!l) return;
-      document.getElementById('lic-cal-titulo').textContent = `${MESES[LIC_CAL_MES]} ${LIC_CAL_ANIO}`;
-
-      const ini = parseFechaDMYObj(l.fechaInicio);
-      const fin = parseFechaDMYObj(l.fechaTermino);
-      const primerDia = new Date(LIC_CAL_ANIO, LIC_CAL_MES, 1);
-      const offsetLun = (primerDia.getDay() + 6) % 7;
-      const diasMes = new Date(LIC_CAL_ANIO, LIC_CAL_MES + 1, 0).getDate();
-
-      let html = '';
-      for (let i = 0; i < offsetLun; i++) html += '<div class="cal-day-empty"></div>';
-
-      for (let d = 1; d <= diasMes; d++) {
-        const dt = new Date(LIC_CAL_ANIO, LIC_CAL_MES, d);
-        const enReposo = ini && fin && dt >= ini && dt <= fin;
-        html += enReposo
-          ? `<div class="lic-cal-day reposo"><span>${d}</span><span class="tag-lic">LICENCIA</span></div>`
-          : `<div class="lic-cal-day"><span>${d}</span></div>`;
-      }
-      document.getElementById('lic-cal-grid').innerHTML = html;
-    }
-
-    function llenarSelectorCursosCal(asigs) {
-      const sel = document.getElementById('cal-curso-select');
-      const valorActual = sel.value;
-      const cursosUnicos = [...new Set(asigs.map(a => a.curso).filter(Boolean))];
-      sel.innerHTML = '<option value="">— Selecciona un curso —</option>' +
-        cursosUnicos.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
-      if (valorActual && cursosUnicos.includes(valorActual)) {
-        sel.value = valorActual;
-      } else if (cursosUnicos.length > 0) {
-        sel.value = cursosUnicos[0];
-      }
-    }
-
-    function moverMesCal(delta) {
-      CAL_MES += delta;
-      if (CAL_MES < 0) { CAL_MES = 11; CAL_ANIO--; }
-      if (CAL_MES > 11) { CAL_MES = 0; CAL_ANIO++; }
-      renderizarCalendarioMensual();
-    }
-
-    function renderizarCalendarioMensual() {
-      document.getElementById('cal-mes-titulo').textContent = `${MESES[CAL_MES]} ${CAL_ANIO}`;
-      const cursoSel = document.getElementById('cal-curso-select').value;
-      const grid = document.getElementById('cal-grid');
-
-      const primerDia = new Date(CAL_ANIO, CAL_MES, 1);
-      const offsetLun = (primerDia.getDay() + 6) % 7;
-      const diasMes = new Date(CAL_ANIO, CAL_MES + 1, 0).getDate();
-
-      const cal = (DATOS_DOC && Array.isArray(DATOS_DOC.calendario)) ? DATOS_DOC.calendario : [];
-      const evalsCurso = cursoSel ? cal.filter(ev => normTxt(ev.curso) === normTxt(cursoSel)) : [];
-
-      let html = '';
-      for (let i = 0; i < offsetLun; i++) {
-        html += '<div class="cal-day-empty"></div>';
-      }
-      for (let d = 1; d <= diasMes; d++) {
-        const dmy = `${String(d).padStart(2,'0')}/${String(CAL_MES + 1).padStart(2,'0')}/${CAL_ANIO}`;
-        const delDia = evalsCurso.filter(ev => normalizarDMY(ev.fecha) === dmy);
-        const cls = delDia.length >= 3 ? 'full-eval' : (delDia.length > 0 ? 'has-eval' : '');
-        const badge = delDia.length > 0 ? `<span class="cal-pill-count">${delDia.length}/3</span>` : '';
-        html += `
-          <button type="button" class="cal-day-btn ${cls}" onclick="abrirModalDia('${dmy}')">
-            <span>${d}</span>
-            ${badge}
-          </button>`;
-      }
-      grid.innerHTML = html;
-    }
-
-    function abrirModalDia(dmy) {
-      const cursoSel = document.getElementById('cal-curso-select').value;
-      if (!cursoSel) {
-        alert('Primero selecciona un curso en la lista desplegable.');
-        return;
-      }
-      FECHA_MODAL_DMY = dmy;
-      document.getElementById('modal-dia-titulo').textContent = `${cursoSel} — ${dmy}`;
-
-      const cal = (DATOS_DOC && Array.isArray(DATOS_DOC.calendario)) ? DATOS_DOC.calendario : [];
-      const delDia = cal.filter(ev => normTxt(ev.curso) === normTxt(cursoSel) && normalizarDMY(ev.fecha) === dmy);
-      const asigsDocCurso = (DATOS_DOC.asignaciones || [])
-        .filter(a => normTxt(a.curso) === normTxt(cursoSel))
-        .map(a => a.asignatura);
-
-      const listaDiv = document.getElementById('modal-dia-lista');
-      if (delDia.length === 0) {
-        listaDiv.innerHTML = '<p class="empty-msg">No hay evaluaciones agendadas para este día.</p>';
-      } else {
-        listaDiv.innerHTML = delDia.map(ev => {
-          const esMia = asigsDocCurso.some(a => normTxt(a) === normTxt(ev.asignatura));
-          return `
-            <div class="lic-item" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-              <div>
-                <strong>${esc(ev.asignatura)}</strong><br>
-                <span style="font-size:0.84rem; color:#475569;">${esc(ev.detalle || 'Evaluación')}</span>
-              </div>
-              ${(esMia && ev.filaSheet)
-                ? `<button type="button" class="btn-danger-sm" onclick="borrarEval(${Number(ev.filaSheet)})">Borrar</button>`
-                : ''}
-            </div>`;
-        }).join('');
-      }
-
-      const tope = delDia.length >= 3;
-      document.getElementById('modal-dia-tope').style.display = tope ? 'block' : 'none';
-      document.getElementById('form-eval-cal').style.display = tope ? 'none' : 'block';
-
-      const selAsig = document.getElementById('inp-eval-asig');
-      selAsig.innerHTML = asigsDocCurso.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
-      document.getElementById('inp-eval-nombre').value = '';
-      document.getElementById('inp-eval-det').value = '';
-      document.getElementById('inp-eval-num').value = '';
-      const msgBox = document.getElementById('modal-dia-msg');
-      if (msgBox) { msgBox.style.display = 'none'; msgBox.textContent = ''; }
-
-      document.getElementById('modal-dia').classList.add('open');
-    }
-
-    function cerrarModalDia() {
-      document.getElementById('modal-dia').classList.remove('open');
-    }
-
-    function guardarEvalDesdeModal(e) {
-      e.preventDefault();
-      const cursoSel = document.getElementById('cal-curso-select').value;
-      const asignatura = document.getElementById('inp-eval-asig').value;
-      const nombreEval = document.getElementById('inp-eval-nombre').value.trim();
-      const descripcion = document.getElementById('inp-eval-det').value.trim();
-      const numNota = document.getElementById('inp-eval-num').value.trim();
-      const msgBox = document.getElementById('modal-dia-msg');
-      const btn = document.getElementById('btn-guardar-eval');
-
-      if (!nombreEval || !descripcion) {
-        if (msgBox) {
-          msgBox.style.display = 'block';
-          msgBox.textContent = '⚠️ Debes completar obligatoriamente el Nombre de la evaluación y la Descripción antes de guardar.';
-        }
-        if (!nombreEval) document.getElementById('inp-eval-nombre').focus();
-        else document.getElementById('inp-eval-det').focus();
-        return;
-      }
-
-      if (msgBox) { msgBox.style.display = 'none'; msgBox.textContent = ''; }
-      btn.disabled = true;
-      btn.textContent = 'Guardando...';
-
-      google.script.run
-        .withSuccessHandler(res => {
-          btn.disabled = false;
-          btn.textContent = 'Agregar evaluación';
-          if (!res || res.error) {
-            if (msgBox) {
-              msgBox.style.display = 'block';
-              msgBox.textContent = '⚠️ ' + (res && res.error ? res.error : 'No se pudo guardar.');
-            }
-            if (res && Array.isArray(res.calendario)) {
-              DATOS_DOC.calendario = res.calendario;
-              renderizarCalendarioMensual();
-            }
-            return;
-          }
-          DATOS_DOC.calendario = res.calendario || DATOS_DOC.calendario;
-          document.getElementById('kpi-eval-sem').textContent = contarEvaluacionesEstaSemana(DATOS_DOC.calendario);
-          renderizarCalendarioMensual();
-          abrirModalDia(FECHA_MODAL_DMY);
-        })
-        .withFailureHandler(err => {
-          btn.disabled = false;
-          btn.textContent = 'Agregar evaluación';
-          if (msgBox) {
-            msgBox.style.display = 'block';
-            msgBox.textContent = '❌ Error: ' + err.message;
-          }
-        })
-        .guardarEvaluacionCalendario({
-          rut: DATOS_DOC.docente.rut,
-          curso: cursoSel,
-          fecha: FECHA_MODAL_DMY,
-          asignatura: asignatura,
-          nombreEvaluacion: nombreEval,
-          descripcion: descripcion,
-          detalle: `${nombreEval} — ${descripcion}`,
-          numNota: numNota
-        });
-    }
-
-    function borrarEval(filaSheet) {
-      if (!confirm('¿Seguro que deseas borrar esta evaluación?')) return;
-      google.script.run
-        .withSuccessHandler(res => {
-          if (!res || res.error) return alert(res && res.error ? res.error : 'No se pudo borrar.');
-          DATOS_DOC.calendario = res.calendario || DATOS_DOC.calendario;
-          document.getElementById('kpi-eval-sem').textContent = contarEvaluacionesEstaSemana(DATOS_DOC.calendario);
-          renderizarCalendarioMensual();
-          abrirModalDia(FECHA_MODAL_DMY);
-        })
-        .withFailureHandler(err => alert('Error: ' + err.message))
-        .borrarEvaluacionCalendario(filaSheet, DATOS_DOC.docente.rut);
-    }
-
-    function cambiarVistaDoc(tab) {
-      document.querySelectorAll('.bento-view').forEach(v => v.classList.remove('active'));
-      const view = document.getElementById('view-' + tab);
-      if (view) view.classList.add('active');
-      document.querySelectorAll('.bento-nav-btn, .mob-nav-btn').forEach(b => {
-        b.classList.toggle('active', b.getAttribute('data-tab') === tab);
-      });
-      if (tab === 'jefatura') inicializarVistaJefatura();
-      if (tab === 'inspectoria') cargarInformacionInspectoriaDoc_();
-    }
-
-    function cambiarSubPanel(sub, btn) {
-      ['notas', 'pendientes', 'grafico', 'citacion'].forEach(k => {
-        document.getElementById('sub-' + k).style.display = (k === sub) ? 'block' : 'none';
-      });
-      document.querySelectorAll('#view-asignaturas .doc-action-btn').forEach(b => b.classList.remove('active'));
-      if (btn) btn.classList.add('active');
-    }
-
-    function refrescarSoloListadoNotas() {
-      if (!CURSO_SEL || !ASIG_SEL) {
-        alert('Primero selecciona un curso y asignatura.');
-        return;
-      }
-      const btn = document.getElementById('btn-refresh-notas');
-      const cursoRef = CURSO_SEL;
-      const asigRef = ASIG_SEL;
-
-      if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '⏳ Actualizando...';
-      }
-
-      google.script.run
-        .withSuccessHandler(res => {
-          if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = '🔄 Actualizar lista';
-          }
-          if (!res || res.error) {
-            alert(res && res.error ? res.error : 'No se pudieron recargar las calificaciones.');
-            return;
-          }
-
-          const lista = Array.isArray(res.estudiantes) ? res.estudiantes : (Array.isArray(res.lista) ? res.lista : []);
-          const clave = res.clave || (cursoRef + '||' + asigRef);
-          if (!DATOS_DOC.datosAsignaturasDocente) DATOS_DOC.datosAsignaturasDocente = {};
-          DATOS_DOC.datosAsignaturasDocente[clave] = lista;
-
-          actualizarKpiPendientes_();
-          if (CURSO_SEL === cursoRef && ASIG_SEL === asigRef) {
-            seleccionarCurso(CURSO_SEL, ASIG_SEL, null);
-          }
-        })
-        .withFailureHandler(err => {
-          if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = '🔄 Actualizar lista';
-          }
-          alert('No se pudo actualizar la lista: ' + (err && err.message ? err.message : err));
-        })
-        .obtenerDetalleAsignaturaDocente(cursoRef, asigRef);
-    }
-
-    arrancarPortal();
-  </script>
-
-  <!-- MÓDULO COMPLETO: SUBIR CALIFICACIONES (PANTALLA COMPLETA - BENTO GRID) -->
 <style>
-  /* === BOTÓN INYECTADO EN PANEL DOCENTE === */
+   
   .nm-btn-abrir-notas {
     background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%) !important;
     color: #ffffff !important;
@@ -2995,7 +12,7 @@ function imprimirAccDoc() {
     filter: brightness(0.95);
   }
 
-  /* === VISTA A PANTALLA COMPLETA === */
+   
   .nm-overlay {
     position: fixed;
     inset: 0;
@@ -3025,7 +42,7 @@ function imprimirAccDoc() {
     overflow: hidden;
   }
 
-  /* Cabecera superior fija estilo Bento */
+   
   .nm-topbar {
     flex: 0 0 auto;
     display: flex;
@@ -3159,7 +176,7 @@ function imprimirAccDoc() {
     border-radius: 999px;
   }
 
-  /* Cuerpo scrollable */
+   
   .nm-body {
     flex: 1 1 auto;
     min-height: 0;
@@ -3169,7 +186,7 @@ function imprimirAccDoc() {
     box-sizing: border-box;
   }
 
-  /* Barra de estado */
+   
   .nm-status {
     display: none;
     align-items: center;
@@ -3208,7 +225,7 @@ function imprimirAccDoc() {
     line-height: 1;
   }
 
-  /* Tarjeta de clave (solo si no quedó en sesión) */
+   
   .nm-auth-box {
     display: none;
     max-width: 440px;
@@ -3249,7 +266,7 @@ function imprimirAccDoc() {
     box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
   }
 
-  /* Guía breve arriba de la tabla */
+   
   .nm-hint-bar {
     display: flex;
     flex-wrap: wrap;
@@ -3279,7 +296,7 @@ function imprimirAccDoc() {
     color: #334155;
   }
 
-  /* Contenedor y tabla tipo libro de clases Bento */
+   
   .nm-table-wrap {
     width: 100%;
     overflow-x: auto;
@@ -3333,7 +350,7 @@ function imprimirAccDoc() {
     text-align: center;
   }
 
-  /* Columnas fijas a la izquierda */
+   
   .nm-sticky-num {
     position: sticky;
     left: 0;
@@ -3385,7 +402,7 @@ function imprimirAccDoc() {
     z-index: 4;
   }
 
-  /* Encabezado de cada columna de nota */
+   
   .nm-th-nota {
     min-width: 170px;
     max-width: 210px;
@@ -3467,7 +484,7 @@ function imprimirAccDoc() {
     cursor: not-allowed;
   }
 
-  /* Botón editar dentro de cada columna de nota */
+   
   .nm-col-btn-editar {
     margin-top: 3px;
     width: 100%;
@@ -3492,14 +509,14 @@ function imprimirAccDoc() {
     filter: none;
   }
 
-  /* Columna activa en edición */
+   
   th.nm-col-activa,
   td.nm-col-activa {
     background: #eff6ff !important;
     box-shadow: inset 2px 0 0 #2563eb, inset -2px 0 0 #2563eb;
   }
 
-  /* Inputs de notas */
+   
   .nm-td-nota {
     text-align: center;
     padding: 5px 6px !important;
@@ -3552,7 +569,7 @@ function imprimirAccDoc() {
     box-shadow: inset 0 -2px 0 #10b981;
   }
 
-  /* Columna Promedio */
+   
   .nm-th-prom {
     min-width: 112px;
     text-align: center !important;
@@ -3573,7 +590,7 @@ function imprimirAccDoc() {
   .nm-prom-rojo { color: #dc2626; }
   .nm-prom-sn { color: #64748b; }
 
-  /* Barra de acciones inferior */
+   
   .nm-footer-actions {
     display: flex;
     flex-wrap: wrap;
@@ -3583,7 +600,7 @@ function imprimirAccDoc() {
     margin-top: 14px;
   }
 
-  /* Sección de gráficos Bento */
+   
   .nm-charts-section {
     margin-top: 26px;
   }
@@ -3622,7 +639,7 @@ function imprimirAccDoc() {
     height: 190px;
   }
 
-  /* === MODAL DE CALENDARIO AL PRESIONAR "AGREGAR NOTA" === */
+   
   .nm-cal-overlay {
     position: fixed;
     inset: 0;
@@ -3844,7 +861,7 @@ function imprimirAccDoc() {
     background: #ffffff;
   }
 
-  /* === VENTANA CENTRADA DE GUARDADO (CARGANDO / TODO LISTO) === */
+   
   .nm-save-overlay {
     position: fixed;
     inset: 0;
@@ -3929,7 +946,7 @@ function imprimirAccDoc() {
     to { opacity: 1; transform: scale(1); }
   }
 
-  /* === VENTANA CENTRAL BLOQUEADA POR UTP / ADMIN (NO CERRABLE AL PINCHAR AFUERA) === */
+   
   .nm-blq-overlay {
     position: fixed;
     inset: 0;
@@ -4033,7 +1050,7 @@ function imprimirAccDoc() {
   }
 </style>
 
-<!-- EDITOR A PANTALLA COMPLETA: SUBIR CALIFICACIONES -->
+
 <div id="nm-overlay" class="nm-overlay" role="dialog" aria-modal="true" aria-labelledby="nm-titulo-principal">
   <div class="nm-shell">
     <div class="nm-topbar">
@@ -4064,7 +1081,7 @@ function imprimirAccDoc() {
         <button type="button" class="nm-status-close" onclick="mostrarEstado('', '', false)" aria-label="Cerrar aviso">×</button>
       </div>
 
-      <!-- Solo se muestra si no quedó guardada la clave de sesión -->
+      
       <div id="nm-auth-box" class="nm-auth-box">
         <h3>🔐 Confirmar identidad docente</h3>
         <p id="nm-auth-msg">Ingresa tu clave de acceso para cargar y editar la planilla en Google Sheets.</p>
@@ -4074,7 +1091,7 @@ function imprimirAccDoc() {
         </form>
       </div>
 
-      <!-- Contenido principal de notas -->
+      
       <div id="nm-contenido" style="display:none;">
         <div class="nm-hint-bar">
           <div>
@@ -4113,7 +1130,7 @@ function imprimirAccDoc() {
   </div>
 </div>
 
-<!-- MODAL DE CALENDARIO AL PRESIONAR "AGREGAR NOTA" -->
+
 <div id="nm-modal-calendario" class="nm-cal-overlay" role="dialog" aria-modal="true" aria-labelledby="nm-cal-modal-title">
   <div class="nm-cal-modal">
     <div class="nm-cal-modal-head">
@@ -4182,7 +1199,7 @@ function imprimirAccDoc() {
   </div>
 </div>
 
-<!-- VENTANA CENTRADA: SUBIENDO / ¡TODO LISTO! -->
+
 <div id="nm-modal-guardado" class="nm-save-overlay" role="dialog" aria-modal="true" aria-live="assertive">
   <div class="nm-save-card">
     <div id="nm-save-estado-cargando">
@@ -4204,7 +1221,7 @@ function imprimirAccDoc() {
   </div>
 </div>
 
-<!-- VENTANA GRANDE CENTRAL: BLOQUEADO POR UTP / ADMIN -->
+
 <div id="nm-modal-bloqueado"
      class="nm-blq-overlay"
      role="alertdialog"
@@ -4229,10 +1246,10 @@ function imprimirAccDoc() {
 
 <script>
 (function() {
-  // === ESTADO INTERNO ===
+  
   var planillaActual = null;
-  var edicionesTitulos = {}; // { colIdx: { titulo, fecha } }
-  var notasEditadas = {};    // { 'fila_col': rawString }
+  var edicionesTitulos = {}; 
+  var notasEditadas = {};    
   var claveActiva = '';
   var rutClaveActiva = '';
   var operacionEnCurso = false;
@@ -4272,7 +1289,7 @@ function imprimirAccDoc() {
     renderizarTablaLibro();
   };
 
-  // === PUENTE CON EL NUEVO INDEX.HTML (DATOS_DOC / CURSO_SEL / ASIG_SEL) ===
+  
   function nmGetEstadoDoc_() {
     if (typeof estadoDocente !== 'undefined' && estadoDocente) return estadoDocente;
     if (typeof DATOS_DOC !== 'undefined' && DATOS_DOC) return DATOS_DOC;
@@ -4303,7 +1320,7 @@ function imprimirAccDoc() {
     }
   }
 
-  // === UTILIDADES ===
+  
   function nmStr_(v) {
     return (v === null || v === undefined) ? '' : String(v);
   }
@@ -4351,7 +1368,7 @@ function imprimirAccDoc() {
     return document.getElementById('nm-tabla-notas');
   }
 
-  // Valida una nota individual (1,0..7,0 o 10..70 o P o vacío). Rechaza 0 y múltiples notas.
+  
   function nmParsearNota_(raw, escalaEntera) {
     var txt = nmStr_(raw).trim();
     if (txt === '') return { ok: true, tipo: 'vacio', num: null, envio: '' };
@@ -4489,7 +1506,7 @@ function imprimirAccDoc() {
     if (btnAbrir) btnAbrir.disabled = operacionEnCurso;
   }
 
-  // === BARRA DE ESTADO ===
+  
   window.mostrarEstado = function(texto, tipo, autoOcultar) {
     var box = document.getElementById('nm-status');
     var txt = document.getElementById('nm-status-text');
@@ -4508,7 +1525,7 @@ function imprimirAccDoc() {
     }
   };
 
-  // === INYECCIÓN DEL BOTÓN "SUBIR CALIFICACIONES" (SOLO SI NO EXISTE EN INDEX.HTML) ===
+  
   function inyectarBotonNotasDoc_() {
     var actions = document.querySelector('#doc-asig-detalle-wrapper .doc-sub-actions');
     if (!actions) return;
@@ -4535,7 +1552,7 @@ function imprimirAccDoc() {
     }
   }
 
-  // === FUNCIÓN PUENTE LLAMADA DESDE EL NUEVO INDEX.HTML ===
+  
   window.abrirNotasDocente = function(curso, asig) {
     if (!curso || !asig) {
       alert('Primero selecciona un curso y una asignatura.');
@@ -4566,7 +1583,7 @@ function imprimirAccDoc() {
       .verificarBloqueoNotas(curso, asig);
   };
 
-  // === ABRIR / CERRAR EDITOR ===
+  
   window.nmAbrirEditorNotas = function() {
     var asigAct = nmGetAsigActual_();
     if (!asigAct || !asigAct.curso) {
@@ -4736,7 +1753,7 @@ function imprimirAccDoc() {
     nmActualizarBotonesEstado_();
   }
 
-  // === RENDERIZAR TABLA COMPLETA ===
+  
   function renderizarTablaLibro() {
     var thead = document.getElementById('nm-thead');
     var tbody = document.getElementById('nm-tbody');
@@ -5016,7 +2033,7 @@ function imprimirAccDoc() {
     });
   }
 
-  // === CONTROL DE EDICIÓN POR COLUMNA ===
+  
   function nmGuardarSnapshotCol_(colStr) {
     _nmSnapshotVals = {};
     var colNum = Number(colStr);
@@ -5134,7 +2151,7 @@ function imprimirAccDoc() {
     nmAplicarBloqueoEdicion();
   };
 
-  // === GRÁFICOS POR EVALUACIÓN ===
+  
   function destruirGraficosNM_() {
     chartInstancesNM.forEach(function(ch) {
       try { if (ch && typeof ch.destroy === 'function') ch.destroy(); } catch (e) {}
@@ -5237,7 +2254,7 @@ function imprimirAccDoc() {
     });
   }
 
-  // === REFRESCAR "LISTADO DE NOTAS" EN INDEX.HTML (NUEVO O ANTIGUO) ===
+  
   function nmActualizarListadoDocenteFondo_(lista) {
     if (!Array.isArray(lista)) return;
 
@@ -5295,7 +2312,7 @@ function imprimirAccDoc() {
     }
   }
 
-  // === VENTANA CENTRADA DE GUARDADO (SUBIENDO / ¡TODO LISTO!) ===
+  
   window.nmMostrarGuardandoNotas = function() {
     var modal = document.getElementById('nm-modal-guardado');
     var boxCargando = document.getElementById('nm-save-estado-cargando');
@@ -5344,7 +2361,7 @@ function imprimirAccDoc() {
     nmOcultarModalGuardado();
   };
 
-  // === GUARDAR PLANILLA ===
+  
   window.nmGuardarPlanilla = function() {
     var asigAct = nmGetAsigActual_();
     if (operacionEnCurso || !planillaActual || !asigAct) return;
@@ -5438,7 +2455,7 @@ function imprimirAccDoc() {
       );
   };
 
-  // === MODAL DE CALENDARIO AL PRESIONAR "AGREGAR NOTA" ===
+  
   function nmEsAsignaturaDelDocente_(curso, asig) {
     var estado = nmGetEstadoDoc_();
     if (!estado || !estado.asignaciones) return false;
@@ -5799,7 +2816,7 @@ function imprimirAccDoc() {
       .agregarColumnaNotaPlanilla(cred.rut, cred.clave, asigAct.curso, asigAct.asignatura);
   };
 
-  // === CONTROL DE VENTANA "BLOQUEADO POR UTP" ===
+  
   window.nmEsErrorBloqueoUTP_ = function(err) {
     var msg = nmStr_((err && err.message) ? err.message : err).trim();
     return /(utp|admin|direcci[oó]n)\s*bloque[oó]|bloqueado\s*por\s*(utp|admin|direcci[oó]n)|ingreso\s+de\s+notas\s+bloqueado/i.test(msg);
@@ -5889,7 +2906,7 @@ function imprimirAccDoc() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // === TECLADO (BLOQUEO UTP / ESCAPE POR PRIORIDAD DE VENTANAS) ===
+  
   document.addEventListener('keydown', function(e) {
     var blqModal = document.getElementById('nm-modal-bloqueado');
     if (blqModal && blqModal.style.display === 'flex') {
@@ -5929,7 +2946,7 @@ function imprimirAccDoc() {
   }
 })();
 
-// === VALIDAR BLOQUEO UTP AL MOMENTO DE ABRIR (SOLO PARA BOTÓN INYECTADO ANTIGUO) ===
+
 document.addEventListener('click', function(e) {
   const btn = e.target && e.target.closest ? e.target.closest('#btn-abrir-notas-doc') : null;
   if (!btn) return;
@@ -5991,15 +3008,3 @@ document.addEventListener('click', function(e) {
     .verificarBloqueoNotas(asigRef.curso, asigRef.asignatura);
 }, true);
 </script>
-  <!-- MODAL DETALLE HOJA CASO (DOCENTES) -->
-<div id="modal-detalle-acc-doc" class="modal-backdrop" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,.58); align-items:center; justify-content:center; padding:18px; z-index:300;">
-  <div style="background:#fff; border-radius:18px; width:100%; max-width:780px; max-height:90vh; overflow:auto; padding:22px; box-shadow:0 24px 60px rgba(0,0,0,.28);">
-    <div id="hoja-acc-doc-contenido"></div>
-    <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap;">
-      <button type="button" onclick="cerrarModalAccDoc()" style="padding:10px 16px; border-radius:10px; border:1px solid #cbd5e1; background:#fff; font-weight:700; cursor:pointer;">Cerrar</button>
-      <button type="button" onclick="imprimirAccDoc()" style="padding:10px 16px; border-radius:10px; border:none; background:#1d4ed8; color:#fff; font-weight:700; cursor:pointer;">🖨️ Imprimir hoja</button>
-    </div>
-  </div>
-</div>
-</body>
-</html>
