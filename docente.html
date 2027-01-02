@@ -1,6 +1,34 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+<script>
+// Reemplaza google.script.run por llamadas a Apps Script desde GitHub
+(function () {
+  const API = 'https://script.google.com/macros/s/AKfycbyTpH6lLZCr7-N98lIG8lME1QGQhYj9hZGCTsWrfV62Rkcf5eM4BboE6vxI7FHX9Ejb_A/exec';
+  const LLAVE = 'api_sesion_' + location.pathname;
+  let sesion = {};
+  try { sesion = JSON.parse(sessionStorage.getItem(LLAVE)) || {}; } catch (e) {}
+  function runner(ok, mal, dato) {
+    return new Proxy({}, { get: (_, n) => {
+      if (n === 'withSuccessHandler') return f => runner(f, mal, dato);
+      if (n === 'withFailureHandler') return f => runner(ok, f, dato);
+      if (n === 'withUserObject') return d => runner(ok, mal, d);
+      return (...args) => fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ fn: n, args: args, sesion: sesion }) })
+        .then(x => x.json())
+        .then(x => {
+          if (x.error) throw new Error(x.error);
+          const v = x.valor;
+          if (v && v.sesionNotas && v.docente) sesion = { rut: v.docente.rut, token: v.sesionNotas };
+          try { sessionStorage.setItem(LLAVE, JSON.stringify(sesion)); } catch (e) {}
+          return v;
+        })
+        .then(v => { if (ok) ok(v, dato); }, e => { if (mal) mal(e, dato); else console.error(e); });
+    } });
+  }
+  window.google = { script: { get run() { return runner(); } } };
+})();
+</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Portal Docente - Colegio Los Agustinos Talca</title>
@@ -1011,55 +1039,6 @@
 </head>
 <body>
 
-<script>
-  (function () {
-    const params = new URLSearchParams(window.location.search);
-    window.TOKEN_INICIAL = params.get('token') || '';
-    window.URL_LOGIN_HUB = "https://script.google.com/macros/s/AKfycbxdK7zoIfYNtFL3Xw8Spv9vNp3F-LIov8oBX8GW-z-qb5izl7_meVHUpm5r9TLTOOhZHg/exec";
-    window.API_EXEC_URL = "https://script.google.com/macros/s/AKfycbyTpH6lLZCr7-N98lIG8lME1QGQhYj9hZGCTsWrfV62Rkcf5eM4BboE6vxI7FHX9Ejb_A/exec";
-
-    if (!window.google || !window.google.script || !window.google.script.run) {
-      function crearRunner(handlers, userObject) {
-        return new Proxy({}, {
-          get(_, fnName) {
-            return function (...args) {
-              if (!window.API_EXEC_URL || window.API_EXEC_URL.indexOf('http') !== 0) {
-                if (handlers.failure) handlers.failure(new Error('Falta configurar URL_WEBAPP_DOCENTE_EXEC'), userObject);
-                return;
-              }
-              fetch(window.API_EXEC_URL, {
-                method: 'POST',
-                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ action: fnName, args: args, token: window.TOKEN_INICIAL })
-              })
-                .then(r => r.json())
-                .then(res => {
-                  if (res && res.ok === false) {
-                    if (handlers.failure) handlers.failure(new Error(res.error || 'Error backend'), userObject);
-                  } else if (handlers.success) {
-                    handlers.success(res && 'valor' in res ? res.valor : res, userObject);
-                  }
-                })
-                .catch(err => {
-                  if (handlers.failure) handlers.failure(err, userObject);
-                });
-            };
-          }
-        });
-      }
-
-      window.google = {
-        script: {
-          run: Object.assign(crearRunner({}, null), {
-            withSuccessHandler(cb) { return crearRunner({ success: cb }, null); },
-            withFailureHandler(cb) { return crearRunner({ failure: cb }, null); }
-          })
-        }
-      };
-    }
-  })();
-</script>
-
   <div id="estado-screen">
     <div class="estado-card">
       <div id="estado-spinner" class="estado-spinner"></div>
@@ -1419,8 +1398,9 @@
   </div>
 
   <script>
-    const TOKEN_INICIAL = ;
-    const URL_LOGIN_HUB = ;
+    const TOKEN_INICIAL = new URLSearchParams(location.search).get('token') || '';
+    history.replaceState(null, '', location.pathname);
+    const URL_LOGIN_HUB = 'index.html';
     const SESSION_KEY   = 'portal_docente_sesion_v1';
     const LOGO_COLEGIO_URL = 'https://lh3.googleusercontent.com/d/11ZqKvo1xGssETOlQU9Lm7QTou7lFjof7';
 
@@ -3036,8 +3016,3019 @@ function imprimirAccDoc() {
     arrancarPortal();
   </script>
 
-  &lt;?!= include('NotasDocente'); ?>
   
+  <!-- MÓDULO COMPLETO: SUBIR CALIFICACIONES (PANTALLA COMPLETA - BENTO GRID) -->
+<style>
+  /* === BOTÓN INYECTADO EN PANEL DOCENTE === */
+  .nm-btn-abrir-notas {
+    background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%) !important;
+    color: #ffffff !important;
+    border: none !important;
+    border-radius: 12px !important;
+    box-shadow: 0 4px 12px rgba(29, 78, 216, 0.24) !important;
+  }
+  .nm-btn-abrir-notas:hover {
+    filter: brightness(0.95);
+  }
+
+  /* === VISTA A PANTALLA COMPLETA === */
+  .nm-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9990;
+    display: none;
+    align-items: stretch;
+    justify-content: stretch;
+    padding: 0;
+    margin: 0;
+    background: #f4f7fb;
+    overflow: hidden;
+    font-family: 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  }
+  .nm-shell {
+    width: 100vw;
+    max-width: none;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    background: #f4f7fb;
+    overflow: hidden;
+  }
+
+  /* Cabecera superior fija estilo Bento */
+  .nm-topbar {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    padding: 13px 20px;
+    background: linear-gradient(135deg, #102a6b 0%, #1d4ed8 55%, #2563eb 100%);
+    color: #ffffff;
+    box-shadow: 0 6px 20px rgba(16, 42, 107, 0.18);
+    z-index: 20;
+  }
+  .nm-topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .nm-btn-volver {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s ease;
+  }
+  .nm-btn-volver:hover {
+    background: rgba(255, 255, 255, 0.26);
+  }
+  .nm-title-group {
+    min-width: 0;
+  }
+  .nm-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 800;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nm-subtitle {
+    font-size: 12.5px;
+    color: #dbeafe;
+    font-weight: 600;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nm-topbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .nm-btn {
+    border: none;
+    border-radius: 12px;
+    padding: 9px 14px;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: background 0.15s ease, opacity 0.15s ease, transform 0.1s ease;
+  }
+  .nm-btn:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  .nm-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .nm-btn-sec {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.26);
+  }
+  .nm-btn-sec:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.24);
+  }
+  .nm-btn-sec-light {
+    background: #ffffff;
+    color: #1e293b;
+    border: 1px solid #cbd5e1;
+  }
+  .nm-btn-sec-light:hover:not(:disabled) {
+    background: #eff6ff;
+    border-color: #93c5fd;
+    color: #1e40af;
+  }
+  .nm-btn-add {
+    background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%);
+    color: #ffffff;
+    box-shadow: 0 2px 8px rgba(29, 78, 216, 0.2);
+  }
+  .nm-btn-add:hover:not(:disabled) {
+    filter: brightness(0.95);
+  }
+  .nm-topbar .nm-btn-add {
+    background: rgba(255, 255, 255, 0.2);
+    border: 1px solid rgba(255, 255, 255, 0.36);
+    box-shadow: none;
+  }
+  .nm-topbar .nm-btn-add:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.3);
+    filter: none;
+  }
+  .nm-btn-save {
+    background: linear-gradient(135deg, #059669 0%, #16a34a 100%);
+    color: #ffffff;
+    box-shadow: 0 2px 8px rgba(5, 150, 105, 0.22);
+  }
+  .nm-btn-save:hover:not(:disabled) {
+    filter: brightness(0.95);
+  }
+  .nm-badge-count {
+    background: #fef08a;
+    color: #854d0e;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 1px 7px;
+    border-radius: 999px;
+  }
+
+  /* Cuerpo scrollable */
+  .nm-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 18px 20px 36px 20px;
+    box-sizing: border-box;
+  }
+
+  /* Barra de estado */
+  .nm-status {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 14px;
+    margin-bottom: 14px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+  .nm-status.info {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e40af;
+  }
+  .nm-status.ok {
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #065f46;
+  }
+  .nm-status.err {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #991b1b;
+  }
+  .nm-status-close {
+    background: transparent;
+    border: none;
+    color: inherit;
+    font-size: 16px;
+    font-weight: 800;
+    cursor: pointer;
+    padding: 0 4px;
+    line-height: 1;
+  }
+
+  /* Tarjeta de clave (solo si no quedó en sesión) */
+  .nm-auth-box {
+    display: none;
+    max-width: 440px;
+    margin: 40px auto;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 18px;
+    padding: 26px 24px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    text-align: center;
+  }
+  .nm-auth-box h3 {
+    margin: 0 0 8px 0;
+    color: #0f1f44;
+    font-size: 17px;
+    font-weight: 800;
+  }
+  .nm-auth-box p {
+    margin: 0 0 16px 0;
+    color: #475569;
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
+  .nm-auth-row {
+    display: flex;
+    gap: 8px;
+  }
+  .nm-auth-row input {
+    flex: 1 1 auto;
+    padding: 9px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    font-size: 14px;
+    outline: none;
+  }
+  .nm-auth-row input:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+  }
+
+  /* Guía breve arriba de la tabla */
+  .nm-hint-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+    font-size: 12.5px;
+    color: #475569;
+  }
+  .nm-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .nm-leg-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #334155;
+  }
+
+  /* Contenedor y tabla tipo libro de clases Bento */
+  .nm-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 18px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    -webkit-overflow-scrolling: touch;
+  }
+  .nm-table {
+    width: max-content;
+    min-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+  }
+  .nm-table th,
+  .nm-table td {
+    border-right: 1px solid #e2e8f0;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 8px 9px;
+    box-sizing: border-box;
+    vertical-align: middle;
+  }
+  .nm-table th:last-child,
+  .nm-table td:last-child {
+    border-right: none;
+  }
+  .nm-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: #f8fafc;
+    color: #64748b;
+    font-weight: 800;
+    vertical-align: top;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .nm-table tbody tr:nth-child(even) td {
+    background: #f8fafc;
+  }
+  .nm-table tbody tr:hover td {
+    background: #bfdbfe;
+  }
+  .nm-table tfoot td {
+    background: #f1f5f9;
+    color: #0f1f44;
+    font-weight: 800;
+    border-top: 2px solid #cbd5e1;
+    border-bottom: none;
+    text-align: center;
+  }
+
+  /* Columnas fijas a la izquierda */
+  .nm-sticky-num {
+    position: sticky;
+    left: 0;
+    width: 48px;
+    min-width: 48px;
+    max-width: 48px;
+    text-align: center;
+    background: #ffffff;
+    z-index: 3;
+    box-sizing: border-box;
+    font-weight: 700;
+    color: #475569;
+  }
+  .nm-sticky-nom {
+    position: sticky;
+    left: 48px;
+    min-width: 210px;
+    max-width: 260px;
+    text-align: left;
+    background: #ffffff;
+    z-index: 3;
+    box-sizing: border-box;
+    font-weight: 700;
+    color: #0f172a;
+    box-shadow: 2px 0 0 #e2e8f0;
+  }
+  .nm-table thead th.nm-sticky-num,
+  .nm-table thead th.nm-sticky-nom {
+    z-index: 8;
+    background: #0f1f44;
+    color: #ffffff;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    vertical-align: middle;
+  }
+  .nm-table tbody tr:nth-child(even) td.nm-sticky-num,
+  .nm-table tbody tr:nth-child(even) td.nm-sticky-nom {
+    background: #f8fafc;
+  }
+  .nm-table tbody tr:hover td.nm-sticky-num,
+  .nm-table tbody tr:hover td.nm-sticky-nom {
+    background: #bfdbfe;
+  }
+  .nm-table tfoot td.nm-sticky-num,
+  .nm-table tfoot td.nm-sticky-nom {
+    background: #e2e8f0;
+    color: #0f1f44;
+    z-index: 4;
+  }
+
+  /* Encabezado de cada columna de nota */
+  .nm-th-nota {
+    min-width: 170px;
+    max-width: 210px;
+  }
+  .nm-col-head-box {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    text-align: left;
+  }
+  .nm-col-head-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.35px;
+    color: #0f1f44;
+  }
+  .nm-col-fecha-pill {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 800;
+    background: #eff6ff;
+    color: #1e40af;
+    border: 1px solid #bfdbfe;
+    padding: 1px 6px;
+    border-radius: 999px;
+    white-space: nowrap;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .nm-col-sheet-info {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #64748b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nm-col-titulo-input {
+    width: 100%;
+    padding: 5px 7px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    box-sizing: border-box;
+    background: #ffffff;
+    color: #0f172a;
+    outline: none;
+  }
+  .nm-col-titulo-input:focus:not(:disabled) {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+  }
+  .nm-col-titulo-input:disabled {
+    background: #f1f5f9;
+    color: #475569;
+    cursor: not-allowed;
+  }
+  .nm-col-cal-select {
+    width: 100%;
+    padding: 4px 6px;
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    background: #eff6ff;
+    color: #1e40af;
+    box-sizing: border-box;
+  }
+  .nm-col-cal-select:disabled {
+    background: #f1f5f9;
+    border-color: #e2e8f0;
+    color: #64748b;
+    cursor: not-allowed;
+  }
+
+  /* Botón editar dentro de cada columna de nota */
+  .nm-col-btn-editar {
+    margin-top: 3px;
+    width: 100%;
+    padding: 6px 8px;
+    border: none;
+    border-radius: 9px;
+    font-size: 11.5px;
+    font-weight: 800;
+    cursor: pointer;
+    background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%);
+    color: #ffffff;
+    transition: filter 0.15s ease, background 0.15s ease;
+  }
+  .nm-col-btn-editar:hover {
+    filter: brightness(0.95);
+  }
+  .nm-col-btn-editar.activo {
+    background: #dc2626;
+  }
+  .nm-col-btn-editar.activo:hover {
+    background: #b91c1c;
+    filter: none;
+  }
+
+  /* Columna activa en edición */
+  th.nm-col-activa,
+  td.nm-col-activa {
+    background: #eff6ff !important;
+    box-shadow: inset 2px 0 0 #2563eb, inset -2px 0 0 #2563eb;
+  }
+
+  /* Inputs de notas */
+  .nm-td-nota {
+    text-align: center;
+    padding: 5px 6px !important;
+  }
+  .nm-nota-input {
+    width: 72px;
+    padding: 6px 6px;
+    text-align: center;
+    font-size: 13.5px;
+    font-weight: 800;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #0f172a;
+    box-sizing: border-box;
+    outline: none;
+    transition: border-color 0.12s, box-shadow 0.12s;
+  }
+  .nm-nota-input:focus:not(:disabled) {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+  }
+  .nm-nota-input:disabled {
+    background: #f1f5f9;
+    color: #475569;
+    cursor: not-allowed;
+    border-color: #e2e8f0;
+  }
+  .nm-nota-input.nm-formula-lock {
+    background: #fffbeb !important;
+    color: #92400e !important;
+    border-color: #fde68a !important;
+  }
+  .nm-nota-input.nm-inp-azul {
+    color: #1e40af;
+  }
+  .nm-nota-input.nm-inp-rojo {
+    color: #991b1b;
+  }
+  .nm-nota-input.nm-inp-pend {
+    color: #92400e;
+    background: #fffbeb;
+  }
+  .nm-nota-input.nm-inp-err {
+    border-color: #dc2626 !important;
+    background: #fef2f2 !important;
+    color: #991b1b !important;
+  }
+  .nm-nota-input.nm-inp-dirty:not(.nm-inp-err) {
+    box-shadow: inset 0 -2px 0 #10b981;
+  }
+
+  /* Columna Promedio */
+  .nm-th-prom {
+    min-width: 112px;
+    text-align: center !important;
+    vertical-align: middle !important;
+    background: #0f1f44 !important;
+    color: #ffffff !important;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.35px;
+  }
+  .nm-td-prom {
+    text-align: center;
+    font-weight: 800;
+    font-size: 13.5px;
+    white-space: nowrap;
+  }
+  .nm-prom-azul { color: #1d4ed8; }
+  .nm-prom-rojo { color: #dc2626; }
+  .nm-prom-sn { color: #64748b; }
+
+  /* Barra de acciones inferior */
+  .nm-footer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  /* Sección de gráficos Bento */
+  .nm-charts-section {
+    margin-top: 26px;
+  }
+  .nm-charts-section h3 {
+    margin: 0 0 12px 0;
+    font-size: 16px;
+    font-weight: 800;
+    color: #0f1f44;
+  }
+  .nm-charts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 14px;
+  }
+  .nm-chart-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 18px;
+    padding: 16px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  }
+  .nm-chart-card h4 {
+    margin: 0 0 4px 0;
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #0f1f44;
+  }
+  .nm-chart-meta {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #64748b;
+    margin-bottom: 10px;
+  }
+  .nm-chart-canvas-box {
+    position: relative;
+    height: 190px;
+  }
+
+  /* === MODAL DE CALENDARIO AL PRESIONAR "AGREGAR NOTA" === */
+  .nm-cal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 10050;
+    background: rgba(11, 22, 48, 0.58);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    box-sizing: border-box;
+  }
+  .nm-cal-modal {
+    background: #ffffff;
+    width: 100%;
+    max-width: 780px;
+    max-height: 92vh;
+    max-height: 92dvh;
+    border: 1px solid #e2e8f0;
+    border-radius: 18px;
+    box-shadow: 0 24px 56px rgba(11, 22, 48, 0.28);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .nm-cal-modal-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 15px 18px;
+    background: linear-gradient(135deg, #102a6b 0%, #1d4ed8 55%, #2563eb 100%);
+    color: #ffffff;
+  }
+  .nm-cal-modal-head h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+  }
+  .nm-cal-modal-sub {
+    font-size: 12.5px;
+    color: #dbeafe;
+    margin-top: 2px;
+  }
+  .nm-cal-close {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    font-size: 18px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .nm-cal-close:hover {
+    background: rgba(255, 255, 255, 0.28);
+  }
+  .nm-cal-modal-body {
+    padding: 16px 18px;
+    overflow-y: auto;
+    flex: 1 1 auto;
+    background: #f4f7fb;
+  }
+  .nm-cal-box {
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #ffffff;
+  }
+  .nm-cal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+    color: #0f1f44;
+  }
+  .nm-cal-nav {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 9px;
+    padding: 5px 10px;
+    cursor: pointer;
+    font-weight: 700;
+    color: #0f1f44;
+  }
+  .nm-cal-nav:hover {
+    background: #eff6ff;
+    border-color: #93c5fd;
+    color: #1d4ed8;
+  }
+  .nm-cal-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    background: #eef2f7;
+    font-size: 11.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    text-align: center;
+    color: #475569;
+    padding: 6px 0;
+  }
+  .nm-cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 1px;
+    background: #e2e8f0;
+  }
+  .nm-cal-day {
+    background: #ffffff;
+    min-height: 68px;
+    padding: 6px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    transition: background 0.12s;
+    box-sizing: border-box;
+  }
+  .nm-cal-day:hover {
+    background: #eff6ff;
+  }
+  .nm-cal-day.vacio {
+    background: #f8fafc;
+    cursor: default;
+  }
+  .nm-cal-day.seleccionado {
+    background: #dbeafe;
+    box-shadow: inset 0 0 0 2px #2563eb;
+  }
+  .nm-cal-day.lleno {
+    background: #fef2f2;
+  }
+  .nm-cal-day-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 800;
+    color: #1e293b;
+  }
+  .nm-cal-cupo {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: #1e40af;
+    border: 1px solid #bfdbfe;
+  }
+  .nm-cal-cupo.lleno {
+    background: #fef2f2;
+    color: #991b1b;
+    border-color: #fecaca;
+  }
+  .nm-cal-pill {
+    font-size: 10px;
+    background: #0f1f44;
+    color: #ffffff;
+    padding: 1px 5px;
+    border-radius: 5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nm-cal-panel-dia {
+    display: none;
+    margin-top: 14px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 14px 16px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  }
+  .nm-cal-field {
+    margin-bottom: 10px;
+  }
+  .nm-cal-field label {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    color: #64748b;
+    margin-bottom: 4px;
+  }
+  .nm-cal-field input,
+  .nm-cal-field select,
+  .nm-cal-field textarea {
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid #cbd5e1;
+    border-radius: 11px;
+    font-size: 13.5px;
+    box-sizing: border-box;
+    background: #ffffff;
+    outline: none;
+  }
+  .nm-cal-field input:focus,
+  .nm-cal-field select:focus,
+  .nm-cal-field textarea:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+  }
+  .nm-cal-field input[readonly] {
+    background: #f8fafc;
+    color: #334155;
+  }
+  .nm-cal-modal-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 18px;
+    border-top: 1px solid #e2e8f0;
+    background: #ffffff;
+  }
+
+  /* === VENTANA CENTRADA DE GUARDADO (CARGANDO / TODO LISTO) === */
+  .nm-save-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 10100;
+    background: rgba(11, 22, 48, 0.62);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    box-sizing: border-box;
+  }
+  .nm-save-card {
+    background: #ffffff;
+    width: 100%;
+    max-width: 400px;
+    border: 1px solid #e2e8f0;
+    border-radius: 18px;
+    padding: 30px 24px;
+    text-align: center;
+    box-shadow: 0 24px 60px rgba(11, 22, 48, 0.3);
+    box-sizing: border-box;
+    animation: nmSavePop 0.18s ease-out;
+  }
+  .nm-save-spinner {
+    width: 54px;
+    height: 54px;
+    margin: 0 auto 18px auto;
+    border: 5px solid #e2e8f0;
+    border-top-color: #2563eb;
+    border-radius: 50%;
+    animation: nmSaveSpin 0.85s linear infinite;
+  }
+  .nm-save-check {
+    width: 60px;
+    height: 60px;
+    margin: 0 auto 16px auto;
+    border-radius: 50%;
+    background: #ecfdf5;
+    color: #059669;
+    font-size: 32px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #a7f3d0;
+  }
+  .nm-save-title {
+    margin: 0 0 8px 0;
+    font-size: 20px;
+    font-weight: 800;
+    color: #0f1f44;
+  }
+  .nm-save-desc {
+    margin: 0;
+    font-size: 14px;
+    color: #475569;
+    line-height: 1.5;
+  }
+  .nm-save-btn-ok {
+    margin-top: 22px;
+    width: 100%;
+    padding: 12px 18px;
+    border: none;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #059669 0%, #16a34a 100%);
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: filter 0.15s ease;
+  }
+  .nm-save-btn-ok:hover {
+    filter: brightness(0.95);
+  }
+  @keyframes nmSaveSpin {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes nmSavePop {
+    from { opacity: 0; transform: scale(0.94); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  /* === VENTANA CENTRAL BLOQUEADA POR UTP / ADMIN (NO CERRABLE AL PINCHAR AFUERA) === */
+  .nm-blq-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 10200;
+    background: rgba(11, 22, 48, 0.78);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    box-sizing: border-box;
+    touch-action: none;
+    font-family: 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  }
+  .nm-blq-card {
+    background: #ffffff;
+    width: 100%;
+    max-width: 520px;
+    border-radius: 20px;
+    padding: 40px 32px;
+    text-align: center;
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.42);
+    border-top: 8px solid #dc2626;
+    box-sizing: border-box;
+    animation: nmBlqPop 0.2s ease-out;
+  }
+  .nm-blq-card.nm-blq-shake {
+    animation: nmBlqShake 0.35s ease;
+  }
+  .nm-blq-icon {
+    width: 78px;
+    height: 78px;
+    margin: 0 auto 20px auto;
+    border-radius: 50%;
+    background: #fef2f2;
+    border: 2px solid #fecaca;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 38px;
+    line-height: 1;
+  }
+  .nm-blq-title {
+    margin: 0 0 12px 0;
+    font-size: 28px;
+    font-weight: 900;
+    color: #991b1b;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+  }
+  .nm-blq-desc {
+    margin: 0 0 28px 0;
+    font-size: 16px;
+    color: #334155;
+    line-height: 1.55;
+  }
+  .nm-blq-btn {
+    width: 100%;
+    padding: 15px 24px;
+    border: none;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #0b1630 0%, #102a6b 100%);
+    color: #ffffff;
+    font-size: 16px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: filter 0.15s ease, transform 0.08s ease;
+  }
+  .nm-blq-btn:hover {
+    filter: brightness(1.08);
+  }
+  .nm-blq-btn:active {
+    transform: scale(0.99);
+  }
+  @keyframes nmBlqPop {
+    from { opacity: 0; transform: scale(0.93); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes nmBlqShake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-8px); }
+    40% { transform: translateX(8px); }
+    60% { transform: translateX(-6px); }
+    80% { transform: translateX(6px); }
+  }
+
+  @media (max-width: 640px) {
+    .nm-topbar { padding: 10px 12px; }
+    .nm-body { padding: 12px 10px 28px 10px; }
+    .nm-sticky-nom { min-width: 165px; max-width: 185px; }
+    .nm-th-nota { min-width: 152px; }
+    .nm-cal-day { min-height: 52px; padding: 4px; }
+    .nm-cal-pill { display: none; }
+    .nm-auth-row { flex-direction: column; }
+  }
+  @media (max-width: 480px) {
+    .nm-blq-card { padding: 32px 22px; }
+    .nm-blq-title { font-size: 23px; }
+    .nm-blq-desc { font-size: 15px; }
+  }
+</style>
+
+<!-- EDITOR A PANTALLA COMPLETA: SUBIR CALIFICACIONES -->
+<div id="nm-overlay" class="nm-overlay" role="dialog" aria-modal="true" aria-labelledby="nm-titulo-principal">
+  <div class="nm-shell">
+    <div class="nm-topbar">
+      <div class="nm-topbar-left">
+        <button type="button" class="nm-btn-volver" onclick="nmCerrarEditorNotas()">← Volver</button>
+        <div class="nm-title-group">
+          <h2 id="nm-titulo-principal" class="nm-title">📝 Subir calificaciones</h2>
+          <div id="nm-subtitulo" class="nm-subtitle">Selecciona un curso y asignatura</div>
+        </div>
+      </div>
+
+      <div class="nm-topbar-actions">
+        <button type="button" id="nm-btn-recargar" class="nm-btn nm-btn-sec" onclick="nmRecargarPlanilla()">
+          🔄 Recargar
+        </button>
+        <button type="button" id="nm-btn-agregar-top" class="nm-btn nm-btn-add" onclick="nmAbrirModalCalendarioNota()">
+          ➕ Agregar nota
+        </button>
+        <button type="button" id="nm-btn-guardar-top" class="nm-btn nm-btn-save" onclick="nmGuardarPlanilla()">
+          💾 Guardar cambios
+        </button>
+      </div>
+    </div>
+
+    <div id="nm-body" class="nm-body">
+      <div id="nm-status" class="nm-status" role="status" aria-live="polite">
+        <span id="nm-status-text"></span>
+        <button type="button" class="nm-status-close" onclick="mostrarEstado('', '', false)" aria-label="Cerrar aviso">×</button>
+      </div>
+
+      <!-- Solo se muestra si no quedó guardada la clave de sesión -->
+      <div id="nm-auth-box" class="nm-auth-box">
+        <h3>🔐 Confirmar identidad docente</h3>
+        <p id="nm-auth-msg">Ingresa tu clave de acceso para cargar y editar la planilla en Google Sheets.</p>
+        <form onsubmit="nmEnviarClaveManual(event)" class="nm-auth-row">
+          <input type="password" id="nm-input-clave" placeholder="Tu clave docente" autocomplete="current-password" required>
+          <button type="submit" class="nm-btn nm-btn-save">Ingresar</button>
+        </form>
+      </div>
+
+      <!-- Contenido principal de notas -->
+      <div id="nm-contenido" style="display:none;">
+        <div class="nm-hint-bar">
+          <div>
+            Pulsa <strong>✏️ Editar</strong> en la columna de la nota que deseas ingresar o corregir. Las demás columnas permanecen bloqueadas para evitar errores.
+          </div>
+          <div class="nm-legend">
+            <span class="nm-leg-chip">Escala: <strong id="nm-escala-lbl">1,0 a 7,0</strong></span>
+            <span class="nm-leg-chip">Pendiente: <strong>P</strong></span>
+            <span class="nm-leg-chip" style="background:#fffbeb; border-color:#fde68a; color:#92400e;">🔒 Fórmula protegida</span>
+          </div>
+        </div>
+
+        <div id="nm-table-wrap" class="nm-table-wrap">
+          <table id="nm-tabla-notas" class="nm-table">
+            <thead id="nm-thead"></thead>
+            <tbody id="nm-tbody"></tbody>
+            <tfoot id="nm-tfoot"></tfoot>
+          </table>
+        </div>
+
+        <div class="nm-footer-actions">
+          <button type="button" id="nm-btn-agregar-bot" class="nm-btn nm-btn-add" onclick="nmAbrirModalCalendarioNota()">
+            ➕ Agregar nota
+          </button>
+          <button type="button" id="nm-btn-guardar-bot" class="nm-btn nm-btn-save" onclick="nmGuardarPlanilla()">
+            💾 Guardar cambios
+          </button>
+        </div>
+
+        <div id="nm-charts-section" class="nm-charts-section">
+          <h3>📊 Aprobados, Desaprobados y Pendientes por Evaluación</h3>
+          <div id="nm-charts-grid" class="nm-charts-grid"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL DE CALENDARIO AL PRESIONAR "AGREGAR NOTA" -->
+<div id="nm-modal-calendario" class="nm-cal-overlay" role="dialog" aria-modal="true" aria-labelledby="nm-cal-modal-title">
+  <div class="nm-cal-modal">
+    <div class="nm-cal-modal-head">
+      <div>
+        <h3 id="nm-cal-modal-title">📅 Programar nueva evaluación</h3>
+        <div id="nm-cal-modal-sub" class="nm-cal-modal-sub"></div>
+      </div>
+      <button type="button" class="nm-cal-close" onclick="nmCerrarModalCalendarioNota()" aria-label="Cerrar calendario">×</button>
+    </div>
+
+    <div class="nm-cal-modal-body">
+      <div id="nm-cal-sync-info" style="display:none; font-size:12px; color:#1d4ed8; font-weight:700; margin-bottom:8px;">
+        🔄 Actualizando fechas ocupadas en vivo…
+      </div>
+      <div id="nm-cal-msg" style="display:none; font-size:13px; font-weight:700; margin-bottom:10px;"></div>
+
+      <div class="nm-cal-box">
+        <div class="nm-cal-header">
+          <button type="button" class="nm-cal-nav" onclick="nmCalMoverMes(-1)">◀ Anterior</button>
+          <strong id="nm-cal-titulo-mes" style="font-size:14.5px;"></strong>
+          <button type="button" class="nm-cal-nav" onclick="nmCalMoverMes(1)">Siguiente ▶</button>
+        </div>
+        <div class="nm-cal-weekdays">
+          <div>Lun</div><div>Mar</div><div>Mié</div><div>Jue</div><div>Vie</div><div>Sáb</div><div>Dom</div>
+        </div>
+        <div id="nm-cal-grid" class="nm-cal-grid"></div>
+      </div>
+
+      <div id="nm-cal-panel-dia" class="nm-cal-panel-dia">
+        <h4 id="nm-cal-titulo-dia" style="margin:0 0 10px 0; font-size:14px; font-weight:800; color:#0f1f44;"></h4>
+        <div id="nm-cal-lista-evals" style="margin-bottom:12px;"></div>
+
+        <div id="nm-cal-form">
+          <div class="nm-cal-field">
+            <label for="nm-cal-asig">Asignatura</label>
+            <input type="text" id="nm-cal-asig" readonly>
+          </div>
+          <div class="nm-cal-field">
+            <label for="nm-cal-num-nota">Columna de calificación</label>
+            <select id="nm-cal-num-nota" onchange="nmCalActualizarHintNota()"></select>
+            <div id="nm-cal-nota-hint" style="font-size:11.5px; color:#475569; margin-top:4px;"></div>
+          </div>
+          <div class="nm-cal-field">
+            <label for="nm-cal-nombre">Nombre de la evaluación <span style="color:#dc2626;">*</span></label>
+            <input type="text" id="nm-cal-nombre" placeholder="Ej: Prueba Unidad 2, Trabajo Práctico..." required>
+          </div>
+          <div class="nm-cal-field">
+            <label for="nm-cal-detalle">Descripción / Contenidos <span style="color:#dc2626;">*</span></label>
+            <textarea id="nm-cal-detalle" rows="2" placeholder="Ej: Fracciones y decimales, páginas 42 a 58..." required></textarea>
+          </div>
+          <button type="button" id="nm-cal-btn-guardar" class="nm-btn nm-btn-save" style="width:100%; justify-content:center;" onclick="nmCalGuardarYAgregarNota()">
+            💾 Guardar en Calendario y Agregar Nota
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="nm-cal-modal-foot">
+      <button type="button" id="nm-cal-btn-solo-col" class="nm-btn nm-btn-sec-light" onclick="nmCalSoloAgregarColumna()">
+        ➕ Solo agregar columna vacía (sin fecha)
+      </button>
+      <button type="button" class="nm-btn nm-btn-sec-light" onclick="nmCerrarModalCalendarioNota()">
+        Cancelar
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- VENTANA CENTRADA: SUBIENDO / ¡TODO LISTO! -->
+<div id="nm-modal-guardado" class="nm-save-overlay" role="dialog" aria-modal="true" aria-live="assertive">
+  <div class="nm-save-card">
+    <div id="nm-save-estado-cargando">
+      <div class="nm-save-spinner" aria-hidden="true"></div>
+      <h3 class="nm-save-title">Subiendo sus calificaciones</h3>
+      <p class="nm-save-desc">Por favor espere un momento, no cierre esta ventana…</p>
+    </div>
+
+    <div id="nm-save-estado-ok" style="display:none;">
+      <div class="nm-save-check" aria-hidden="true">✓</div>
+      <h3 class="nm-save-title">¡Todo listo!</h3>
+      <p id="nm-save-ok-texto" class="nm-save-desc">
+        Las calificaciones se guardaron correctamente.
+      </p>
+      <button type="button" id="nm-save-btn-ok" class="nm-save-btn-ok" onclick="nmCerrarGuardadoYVolver()">
+        OK
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- VENTANA GRANDE CENTRAL: BLOQUEADO POR UTP / ADMIN -->
+<div id="nm-modal-bloqueado"
+     class="nm-blq-overlay"
+     role="alertdialog"
+     aria-modal="true"
+     aria-labelledby="nm-blq-titulo"
+     aria-describedby="nm-blq-desc"
+     onclick="nmBlqIntentarClickAfuera(event)">
+  <div id="nm-blq-card" class="nm-blq-card" onclick="event.stopPropagation()">
+    <div class="nm-blq-icon" aria-hidden="true">🔒</div>
+    <h2 id="nm-blq-titulo" class="nm-blq-title">Bloqueado por UTP</h2>
+    <p id="nm-blq-desc" class="nm-blq-desc">
+      El ingreso de calificaciones está bloqueado en este momento por UTP para este periodo o asignatura.
+    </p>
+    <button type="button"
+            id="nm-blq-btn-inicio"
+            class="nm-blq-btn"
+            onclick="nmVolverAInicioDesdeBloqueo()">
+      Volver a inicio
+    </button>
+  </div>
+</div>
+
+<script>
+(function() {
+  // === ESTADO INTERNO ===
+  var planillaActual = null;
+  var edicionesTitulos = {}; // { colIdx: { titulo, fecha } }
+  var notasEditadas = {};    // { 'fila_col': rawString }
+  var claveActiva = '';
+  var rutClaveActiva = '';
+  var operacionEnCurso = false;
+  var chartInstancesNM = [];
+
+  var _nmColActiva = null;
+  var _nmEditando = false;
+  var _nmSnapshotVals = {};
+  var _nmSnapshotMeta = null;
+
+  var _nmCalAnio = new Date().getFullYear();
+  var _nmCalMes = new Date().getMonth();
+  var _nmCalFechaYMD = '';
+  var _nmCalFechaDMY = '';
+
+  var MAX_EVALUACIONES_SEMESTRE = 10;
+  var _nmCantidadColsVisibles = 0;
+
+  function nmCalcularColumnasIniciales_(cols, alumnos, sugerencias) {
+    var maxUsada = 0;
+    (cols || []).forEach(function(c, idx) {
+      var tieneTitulo = Boolean(nmStr_(c.titulo).trim());
+      var tieneNota = (alumnos || []).some(function(a) {
+        return nmStr_(a.notas && a.notas[idx]).trim() !== '';
+      });
+      if (tieneTitulo || tieneNota) maxUsada = Math.max(maxUsada, idx + 1);
+    });
+    var cantCal = Math.min((sugerencias || []).length, MAX_EVALUACIONES_SEMESTRE);
+    var inicial = Math.max(maxUsada, cantCal, 1);
+    return Math.min(inicial, (cols || []).length || 1, MAX_EVALUACIONES_SEMESTRE);
+  }
+
+  window.nmCambiarCantidadColumnas = function(valor) {
+    var num = Number(valor);
+    if (!isFinite(num)) return;
+    _nmCantidadColsVisibles = Math.max(1, Math.min(num, MAX_EVALUACIONES_SEMESTRE));
+    renderizarTablaLibro();
+  };
+
+  // === PUENTE CON EL NUEVO INDEX.HTML (DATOS_DOC / CURSO_SEL / ASIG_SEL) ===
+  function nmGetEstadoDoc_() {
+    if (typeof estadoDocente !== 'undefined' && estadoDocente) return estadoDocente;
+    if (typeof DATOS_DOC !== 'undefined' && DATOS_DOC) return DATOS_DOC;
+    return null;
+  }
+  function nmGetAsigActual_() {
+    if (window._nmAsigActual && window._nmAsigActual.curso && window._nmAsigActual.asignatura) {
+      return window._nmAsigActual;
+    }
+    if (typeof asigActualDocente !== 'undefined' && asigActualDocente && asigActualDocente.curso) {
+      return asigActualDocente;
+    }
+    if (typeof CURSO_SEL !== 'undefined' && CURSO_SEL && typeof ASIG_SEL !== 'undefined' && ASIG_SEL) {
+      return { curso: CURSO_SEL, asignatura: ASIG_SEL };
+    }
+    return null;
+  }
+  function nmSincronizarCalendarioVistas_(cal) {
+    var estado = nmGetEstadoDoc_();
+    if (estado && Array.isArray(cal)) {
+      estado.calendario = cal;
+    }
+    if (typeof dibujarCalendarioEvalDoc === 'function') dibujarCalendarioEvalDoc();
+    if (typeof renderizarListaLicenciasDocente === 'function') renderizarListaLicenciasDocente();
+    if (typeof renderizarCalendarioMensual === 'function') renderizarCalendarioMensual();
+    if (typeof renderizarLicencias === 'function' && estado) {
+      renderizarLicencias(estado.licencias || [], estado.calendario || []);
+    }
+  }
+
+  // === UTILIDADES ===
+  function nmStr_(v) {
+    return (v === null || v === undefined) ? '' : String(v);
+  }
+  function nmEscaparHtml_(s) {
+    return nmStr_(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  function nmNormTxt_(s) {
+    return nmStr_(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  }
+  function nmNormFechaDMY_(str) {
+    if (!str) return '';
+    var p = nmStr_(str).trim().split(/[\/\-]/);
+    if (p.length < 3) return nmStr_(str).trim();
+    var p0 = p[0].trim(), p1 = p[1].trim(), p2 = p[2].trim();
+    if (p0.length === 4) {
+      return p2.padStart(2, '0') + '/' + p1.padStart(2, '0') + '/' + p0;
+    }
+    var anio = p2.length === 2 ? ('20' + p2) : p2;
+    return p0.padStart(2, '0') + '/' + p1.padStart(2, '0') + '/' + anio;
+  }
+  function nmObtenerRut_() {
+    var estado = nmGetEstadoDoc_();
+    return (estado && estado.docente) ? nmStr_(estado.docente.rut).trim() : '';
+  }
+  function nmObtenerCredenciales_() {
+    var rut = nmObtenerRut_();
+    if (rut !== rutClaveActiva) {
+      claveActiva = '';
+      rutClaveActiva = '';
+    }
+    var estado = nmGetEstadoDoc_();
+    var tokenSesion = (estado && estado.sesionNotas) ? nmStr_(estado.sesionNotas).trim() : '';
+    var clave = claveActiva || nmStr_(window._claveSesionDocente).trim() || tokenSesion;
+    return { rut: rut, clave: clave };
+  }
+  function nmEsErrorClave_(msg) {
+    return /clave|permiso|sesion|sesión|acceso|autoriz/i.test(nmStr_(msg));
+  }
+  function nmBuscarTablaNotas_() {
+    return document.getElementById('nm-tabla-notas');
+  }
+
+  // Valida una nota individual (1,0..7,0 o 10..70 o P o vacío). Rechaza 0 y múltiples notas.
+  function nmParsearNota_(raw, escalaEntera) {
+    var txt = nmStr_(raw).trim();
+    if (txt === '') return { ok: true, tipo: 'vacio', num: null, envio: '' };
+    var up = txt.toUpperCase();
+    if (up === 'P') return { ok: true, tipo: 'pend', num: null, envio: 'P' };
+
+    if (/[\s\/;|]/.test(txt)) {
+      return { ok: false, error: 'Solo se permite una nota por celda (recibido: "' + txt + '").' };
+    }
+    if (!/^\d+([.,]\d+)?$/.test(txt)) {
+      return { ok: false, error: 'Formato de nota no válido: "' + txt + '".' };
+    }
+
+    var num = Number(txt.replace(',', '.'));
+    if (!isFinite(num)) {
+      return { ok: false, error: 'Nota no válida: "' + txt + '".' };
+    }
+    if (num >= 10 && num <= 70) {
+      num = num / 10;
+    }
+    if (!(num >= 1 && num <= 7)) {
+      return { ok: false, error: 'Nota fuera de rango (usa 1,0 a 7,0 o P): "' + txt + '".' };
+    }
+    var numRedondeado = Math.round(num * 10) / 10;
+    var envio = escalaEntera ? String(Math.round(numRedondeado * 10)) : numRedondeado.toFixed(1);
+    return { ok: true, tipo: 'num', num: numRedondeado, envio: envio };
+  }
+
+  function nmFmtNota_(num) {
+    if (num === null || isNaN(num)) return 'S/N';
+    return num.toFixed(1).replace('.', ',');
+  }
+
+  function nmObtenerValorNotaActual_(fila, col, cIdx) {
+    var key = fila + '_' + col;
+    if (Object.prototype.hasOwnProperty.call(notasEditadas, key)) {
+      return nmStr_(notasEditadas[key]);
+    }
+    if (!planillaActual || !Array.isArray(planillaActual.alumnos)) return '';
+    var a = planillaActual.alumnos.find(function(al) { return Number(al.fila) === Number(fila); });
+    if (!a || !Array.isArray(a.notas)) return '';
+    return nmStr_(a.notas[cIdx]);
+  }
+
+  function nmCalcularCambios_() {
+    var cambios = [];
+    var metadatos = [];
+    var errores = [];
+    if (!planillaActual) return { cambios: cambios, metadatos: metadatos, errores: errores };
+
+    var escalaEntera = Boolean(planillaActual.escalaEntera);
+    var cols = planillaActual.columnas || [];
+    var alumnos = planillaActual.alumnos || [];
+
+    alumnos.forEach(function(a) {
+      cols.forEach(function(c, cIdx) {
+        if (a.bloqueadas && a.bloqueadas[cIdx]) return;
+        var key = a.fila + '_' + c.col;
+        if (!Object.prototype.hasOwnProperty.call(notasEditadas, key)) return;
+
+        var orig = nmStr_(a.notas[cIdx]).trim();
+        var raw = nmStr_(notasEditadas[key]).trim();
+        if (raw === orig) return;
+
+        var pNew = nmParsearNota_(raw, escalaEntera);
+        if (!pNew.ok) {
+          errores.push({
+            fila: a.fila,
+            col: c.col,
+            nombre: a.nombre,
+            mensaje: a.nombre + ' (Nota ' + (cIdx + 1) + '): ' + pNew.error
+          });
+          return;
+        }
+
+        if (orig !== '') {
+          var pOrig = nmParsearNota_(orig, escalaEntera);
+          if (pOrig.ok && pOrig.tipo === pNew.tipo) {
+            if (pOrig.tipo === 'pend') return;
+            if (pOrig.tipo === 'num' && pOrig.num === pNew.num) return;
+          }
+        }
+
+        cambios.push({
+          fila: Number(a.fila),
+          nombre: nmStr_(a.nombre).trim(),
+          col: Number(c.col),
+          antes: orig,
+          nueva: pNew.envio
+        });
+      });
+    });
+
+    cols.forEach(function(c) {
+      if (!Object.prototype.hasOwnProperty.call(edicionesTitulos, c.col)) return;
+      var ed = edicionesTitulos[c.col] || {};
+      var titN = nmStr_(ed.titulo).trim();
+      var fecN = nmStr_(ed.fecha).trim();
+      var titO = nmStr_(c.titulo).trim();
+      var fecO = nmStr_(c.fecha).trim();
+      if (titN !== titO || fecN !== fecO) {
+        metadatos.push({
+          col: Number(c.col),
+          titulo: titN,
+          fecha: fecN
+        });
+      }
+    });
+
+    return { cambios: cambios, metadatos: metadatos, errores: errores };
+  }
+
+  function nmHayCambiosPendientes_() {
+    var calc = nmCalcularCambios_();
+    return calc.cambios.length > 0 || calc.metadatos.length > 0 || calc.errores.length > 0;
+  }
+
+  function nmActualizarBotonesEstado_() {
+    var calc = nmCalcularCambios_();
+    var total = calc.cambios.length + calc.metadatos.length;
+    var label = '💾 Guardar cambios' + (total > 0 ? ' <span class="nm-badge-count">' + total + '</span>' : '');
+    var btnTop = document.getElementById('nm-btn-guardar-top');
+    var btnBot = document.getElementById('nm-btn-guardar-bot');
+    var btnAddTop = document.getElementById('nm-btn-agregar-top');
+    var btnAddBot = document.getElementById('nm-btn-agregar-bot');
+    var btnRec = document.getElementById('nm-btn-recargar');
+
+    if (btnTop) { btnTop.innerHTML = label; btnTop.disabled = operacionEnCurso || !planillaActual; }
+    if (btnBot) { btnBot.innerHTML = label; btnBot.disabled = operacionEnCurso || !planillaActual; }
+    if (btnAddTop) btnAddTop.disabled = operacionEnCurso || !planillaActual;
+    if (btnAddBot) btnAddBot.disabled = operacionEnCurso || !planillaActual;
+    if (btnRec) btnRec.disabled = operacionEnCurso;
+
+    var btnAbrir = document.getElementById('btn-abrir-notas-doc');
+    if (btnAbrir) btnAbrir.disabled = operacionEnCurso;
+  }
+
+  // === BARRA DE ESTADO ===
+  window.mostrarEstado = function(texto, tipo, autoOcultar) {
+    var box = document.getElementById('nm-status');
+    var txt = document.getElementById('nm-status-text');
+    if (!box || !txt) return;
+    box.className = 'nm-status' + (tipo ? (' ' + tipo) : '');
+    box.style.display = tipo ? 'flex' : 'none';
+    txt.textContent = nmStr_(texto);
+    if (window._nmStatusTimer) {
+      clearTimeout(window._nmStatusTimer);
+      window._nmStatusTimer = null;
+    }
+    if (autoOcultar && tipo === 'ok') {
+      window._nmStatusTimer = setTimeout(function() {
+        box.style.display = 'none';
+      }, 5000);
+    }
+  };
+
+  // === INYECCIÓN DEL BOTÓN "SUBIR CALIFICACIONES" (SOLO SI NO EXISTE EN INDEX.HTML) ===
+  function inyectarBotonNotasDoc_() {
+    var actions = document.querySelector('#doc-asig-detalle-wrapper .doc-sub-actions');
+    if (!actions) return;
+    if (document.getElementById('btn-abrir-notas-doc')) return;
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'btn-abrir-notas-doc';
+    btn.className = 'doc-action-btn nm-btn-abrir-notas';
+    btn.textContent = '📝 Subir calificaciones';
+    btn.addEventListener('click', function() {
+      nmAbrirEditorNotas();
+    });
+    actions.appendChild(btn);
+  }
+
+  function iniciarObservadorBoton_() {
+    inyectarBotonNotasDoc_();
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      var obs = new MutationObserver(function() {
+        inyectarBotonNotasDoc_();
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+    }
+  }
+
+  // === FUNCIÓN PUENTE LLAMADA DESDE EL NUEVO INDEX.HTML ===
+  window.abrirNotasDocente = function(curso, asig) {
+    if (!curso || !asig) {
+      alert('Primero selecciona un curso y una asignatura.');
+      return;
+    }
+    window._nmAsigActual = { curso: curso, asignatura: asig };
+    window.asigActualDocente = window._nmAsigActual;
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (res && res.bloqueado) {
+          if (typeof window.nmMostrarBloqueadoUTP === 'function') {
+            window.nmMostrarBloqueadoUTP(res.mensaje);
+          } else {
+            alert(res.mensaje || 'Bloqueado por UTP.');
+          }
+          return;
+        }
+        window.nmAbrirEditorNotas();
+      })
+      .withFailureHandler(function(err) {
+        if (typeof window.nmEsErrorBloqueoUTP_ === 'function' && window.nmEsErrorBloqueoUTP_(err)) {
+          window.nmMostrarBloqueadoUTP(err);
+          return;
+        }
+        window.nmAbrirEditorNotas();
+      })
+      .verificarBloqueoNotas(curso, asig);
+  };
+
+  // === ABRIR / CERRAR EDITOR ===
+  window.nmAbrirEditorNotas = function() {
+    var asigAct = nmGetAsigActual_();
+    if (!asigAct || !asigAct.curso) {
+      alert('Primero selecciona un curso y una asignatura.');
+      return;
+    }
+    window._nmAsigActual = asigAct;
+    var overlay = document.getElementById('nm-overlay');
+    if (!overlay) return;
+
+    document.getElementById('nm-subtitulo').textContent =
+      asigAct.curso + ' — ' + asigAct.asignatura;
+    overlay.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+
+    planillaActual = null;
+    edicionesTitulos = {};
+    notasEditadas = {};
+    _nmColActiva = null;
+    _nmEditando = false;
+    _nmSnapshotVals = {};
+    _nmSnapshotMeta = null;
+    destruirGraficosNM_();
+
+    document.getElementById('nm-contenido').style.display = 'none';
+    mostrarEstado('', '', false);
+
+    var cred = nmObtenerCredenciales_();
+    if (!cred.rut) {
+      document.getElementById('nm-auth-box').style.display = 'none';
+      mostrarEstado('No se detectó RUT docente en la sesión. Vuelve a iniciar sesión.', 'err', false);
+      nmActualizarBotonesEstado_();
+      return;
+    }
+    if (!cred.clave) {
+      document.getElementById('nm-auth-box').style.display = 'block';
+      document.getElementById('nm-auth-msg').textContent =
+        'Ingresa tu clave de acceso para cargar y editar la planilla en Google Sheets.';
+      var inp = document.getElementById('nm-input-clave');
+      if (inp) { inp.value = ''; setTimeout(function() { inp.focus(); }, 60); }
+      nmActualizarBotonesEstado_();
+      return;
+    }
+
+    claveActiva = cred.clave;
+    rutClaveActiva = cred.rut;
+    document.getElementById('nm-auth-box').style.display = 'none';
+    cargarPlanillaServidor_();
+  };
+
+  window.nmEnviarClaveManual = function(e) {
+    if (e) e.preventDefault();
+    var rut = nmObtenerRut_();
+    var clave = nmStr_(document.getElementById('nm-input-clave').value).trim();
+    if (!rut) {
+      mostrarEstado('Falta RUT de sesión docente. Vuelve a ingresar al portal.', 'err', false);
+      return;
+    }
+    if (!clave) return;
+    claveActiva = clave;
+    rutClaveActiva = rut;
+    window._claveSesionDocente = clave;
+    document.getElementById('nm-auth-box').style.display = 'none';
+    cargarPlanillaServidor_();
+  };
+
+  window.nmCerrarEditorNotas = function(forzar) {
+    if (operacionEnCurso && !forzar) return;
+    if (!forzar && !window._nmSaltarConfirmSalida && nmHayCambiosPendientes_()) {
+      if (!confirm('Tienes cambios sin guardar. ¿Deseas salir y descartar los cambios?')) {
+        return;
+      }
+    }
+    var overlay = document.getElementById('nm-overlay');
+    if (overlay) overlay.style.display = 'none';
+    document.body.style.overflow = '';
+    _nmEditando = false;
+    _nmColActiva = null;
+    notasEditadas = {};
+    edicionesTitulos = {};
+    nmActualizarBotonesEstado_();
+  };
+
+  window.nmRecargarPlanilla = function() {
+    if (operacionEnCurso) return;
+    if (nmHayCambiosPendientes_()) {
+      if (!confirm('Tienes cambios sin guardar. ¿Recargar y descartar esos cambios?')) return;
+    }
+    var cred = nmObtenerCredenciales_();
+    if (!cred.rut || !cred.clave) {
+      nmAbrirEditorNotas();
+      return;
+    }
+    claveActiva = cred.clave;
+    rutClaveActiva = cred.rut;
+    cargarPlanillaServidor_();
+  };
+
+  function cargarPlanillaServidor_() {
+    var asigAct = nmGetAsigActual_();
+    if (!asigAct) return;
+    operacionEnCurso = true;
+    nmActualizarBotonesEstado_();
+    mostrarEstado('Cargando planilla de Google Sheets…', 'info', false);
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        operacionEnCurso = false;
+        if (!res || !Array.isArray(res.columnas) || !Array.isArray(res.alumnos)) {
+          mostrarEstado('La respuesta del servidor no tiene el formato esperado de planilla.', 'err', false);
+          nmActualizarBotonesEstado_();
+          return;
+        }
+        nmAplicarPlanillaRecargada_(res);
+        document.getElementById('nm-contenido').style.display = 'block';
+        mostrarEstado('', '', false);
+        nmActualizarBotonesEstado_();
+      })
+      .withFailureHandler(function(err) {
+        operacionEnCurso = false;
+        if (nmEsErrorBloqueoUTP_(err)) {
+          mostrarEstado('', '', false);
+          nmMostrarBloqueadoUTP(err);
+          nmActualizarBotonesEstado_();
+          return;
+        }
+        var msg = (err && err.message) ? err.message : nmStr_(err);
+        if (nmEsErrorClave_(msg)) {
+          claveActiva = '';
+          rutClaveActiva = '';
+          window._claveSesionDocente = '';
+          document.getElementById('nm-contenido').style.display = 'none';
+          document.getElementById('nm-auth-msg').textContent = msg;
+          document.getElementById('nm-auth-box').style.display = 'block';
+          mostrarEstado('', '', false);
+        } else {
+          mostrarEstado('Error al cargar la planilla: ' + msg, 'err', false);
+        }
+        nmActualizarBotonesEstado_();
+      })
+      .obtenerPlanillaNotas(
+        nmObtenerRut_(),
+        claveActiva,
+        asigAct.curso,
+        asigAct.asignatura
+      );
+  }
+
+  function nmAplicarPlanillaRecargada_(nuevaPlanilla) {
+    planillaActual = nuevaPlanilla;
+    edicionesTitulos = {};
+    notasEditadas = {};
+    _nmEditando = false;
+    _nmColActiva = null;
+    _nmSnapshotVals = {};
+    _nmSnapshotMeta = null;
+
+    var escLbl = document.getElementById('nm-escala-lbl');
+    if (escLbl) {
+      escLbl.textContent = nuevaPlanilla.escalaEntera ? '10 a 70 (entera)' : '1,0 a 7,0';
+    }
+
+    _nmCantidadColsVisibles = 0;
+    renderizarTablaLibro();
+    renderizarGraficosNotas();
+    nmAplicarBloqueoEdicion();
+    nmActualizarBotonesEstado_();
+  }
+
+  // === RENDERIZAR TABLA COMPLETA ===
+  function renderizarTablaLibro() {
+    var thead = document.getElementById('nm-thead');
+    var tbody = document.getElementById('nm-tbody');
+    var tfoot = document.getElementById('nm-tfoot');
+    if (!thead || !tbody || !tfoot || !planillaActual) return;
+
+    var cols = planillaActual.columnas || [];
+    var alumnos = planillaActual.alumnos || [];
+    var sugerencias = planillaActual.calendarioSugerencias || [];
+    var escalaEntera = Boolean(planillaActual.escalaEntera);
+
+    var limiteCols = Math.min(
+      _nmCantidadColsVisibles || nmCalcularColumnasIniciales_(cols, alumnos, sugerencias),
+      cols.length,
+      MAX_EVALUACIONES_SEMESTRE
+    );
+    _nmCantidadColsVisibles = limiteCols;
+
+    cols = cols.slice(0, limiteCols);
+
+    var wrap = document.getElementById('nm-table-wrap');
+    var prevScrollLeft = wrap ? wrap.scrollLeft : 0;
+
+    var headHTML = '<tr>' +
+      '<th class="nm-sticky-num">N°</th>' +
+      '<th class="nm-sticky-nom">Estudiante</th>';
+
+    cols.forEach(function(c, cIdx) {
+      var metaEdit = edicionesTitulos[c.col] || {
+        titulo: nmStr_(c.titulo),
+        fecha: nmStr_(c.fecha)
+      };
+      var fechaTrim = nmStr_(metaEdit.fecha).trim();
+      var tituloTrim = nmStr_(metaEdit.titulo).trim();
+      var fechaPill = fechaTrim ? '<span class="nm-col-fecha-pill">' + nmEscaparHtml_(fechaTrim) + '</span>' : '';
+      var badgeAuto = (c.autoDesdeCalendario && !Object.prototype.hasOwnProperty.call(edicionesTitulos, c.col))
+        ? ' <span class="nm-col-fecha-pill" title="Sincronizado desde Calendario">📅</span>' : '';
+      var infoHoja = c.tituloHoja ? (' · ' + c.tituloHoja) : '';
+
+      var mostrarSelectCal = sugerencias.length > 0 && !fechaTrim && !(c.autoDesdeCalendario && tituloTrim);
+      var opcionesCalHTML = '';
+      if (mostrarSelectCal) {
+        opcionesCalHTML = '<option value="">📅 Usar del calendario…</option>';
+        sugerencias.forEach(function(ev, evIdx) {
+          var tagNota = ev.numNota ? ('[Nota ' + ev.numNota + '] ') : '';
+          var lbl = tagNota + (ev.fecha ? ev.fecha + ' · ' : '') + nmStr_(ev.detalle || 'Evaluación');
+          opcionesCalHTML += '<option value="' + evIdx + '">' + nmEscaparHtml_(lbl) + '</option>';
+        });
+      }
+
+      headHTML += '<th class="nm-th-nota" data-col="' + c.col + '">' +
+        '<div class="nm-col-head-box">' +
+          '<div class="nm-col-head-top"><span>Nota ' + (cIdx + 1) + badgeAuto + '</span>' + fechaPill + '</div>' +
+          '<div class="nm-col-sheet-info" title="Columna ' + nmEscaparHtml_(c.colLetra || '?') + nmEscaparHtml_(infoHoja) + '">Sheets Col. ' + nmEscaparHtml_(c.colLetra || '?') + nmEscaparHtml_(infoHoja) + '</div>' +
+          '<input type="text" class="nm-col-titulo-input" data-col="' + c.col + '" data-cidx="' + cIdx + '" ' +
+            'placeholder="Ej: Prueba Unidad ' + (cIdx + 1) + '" value="' + nmEscaparHtml_(metaEdit.titulo) + '">' +
+          (mostrarSelectCal
+            ? '<select class="nm-col-cal-select" data-col="' + c.col + '" data-cidx="' + cIdx + '">' + opcionesCalHTML + '</select>'
+            : '') +
+          '<button type="button" class="nm-col-btn-editar" data-col="' + c.col + '" onclick="nmToggleEdicionColumna(' + Number(c.col) + ')">✏️ Editar</button>' +
+        '</div>' +
+      '</th>';
+    });
+
+    headHTML += '<th class="nm-th-prom">Promedio<br>1° Sem.</th></tr>';
+    thead.innerHTML = headHTML;
+
+    if (alumnos.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="' + (cols.length + 3) + '" style="text-align:center; padding:24px; color:#64748b;">No se encontraron estudiantes en la pestaña de esta asignatura.</td></tr>';
+      tfoot.innerHTML = '';
+      if (wrap) wrap.scrollLeft = prevScrollLeft;
+      return;
+    }
+
+    var bodyHTML = '';
+    alumnos.forEach(function(a, aIdx) {
+      bodyHTML += '<tr data-fila="' + a.fila + '">' +
+        '<td class="nm-sticky-num">' + nmEscaparHtml_(a.numLista) + '</td>' +
+        '<td class="nm-sticky-nom">' + nmEscaparHtml_(a.nombre) + '</td>';
+
+      cols.forEach(function(c, cIdx) {
+        var esBloq = Boolean(a.bloqueadas && a.bloqueadas[cIdx]);
+        var val = nmObtenerValorNotaActual_(a.fila, c.col, cIdx);
+        var cls = 'nm-nota-input';
+        var parsed = nmParsearNota_(val, escalaEntera);
+        if (esBloq) {
+          cls += ' nm-formula-lock';
+        } else if (!parsed.ok) {
+          cls += ' nm-inp-err';
+        } else if (parsed.tipo === 'pend') {
+          cls += ' nm-inp-pend';
+        } else if (parsed.tipo === 'num') {
+          cls += parsed.num < 4 ? ' nm-inp-rojo' : ' nm-inp-azul';
+        }
+        var orig = nmStr_(a.notas[cIdx]).trim();
+        if (val.trim() !== orig) cls += ' nm-inp-dirty';
+
+        bodyHTML += '<td class="nm-td-nota">' +
+          '<input type="text" inputmode="decimal" class="' + cls + '" ' +
+            'data-fila="' + a.fila + '" data-aidx="' + aIdx + '" data-col="' + c.col + '" data-cidx="' + cIdx + '" ' +
+            (esBloq ? 'data-nm-formula-lock="1" title="Celda con fórmula protegida" ' : '') +
+            'value="' + nmEscaparHtml_(val) + '" disabled>' +
+        '</td>';
+      });
+
+      var promObj = nmCalcularPromedioEstudiante_(a);
+      bodyHTML += '<td class="nm-td-prom ' + promObj.cls + '" id="nm-prom-est-' + aIdx + '">' + promObj.texto + '</td></tr>';
+    });
+    tbody.innerHTML = bodyHTML;
+
+    var footHTML = '<tr>' +
+      '<td class="nm-sticky-num"></td>' +
+      '<td class="nm-sticky-nom">Promedio del curso</td>';
+    cols.forEach(function(c, cIdx) {
+      footHTML += '<td id="nm-prom-col-' + cIdx + '">S/N</td>';
+    });
+    footHTML += '<td id="nm-prom-general">S/N</td></tr>';
+    tfoot.innerHTML = footHTML;
+
+    nmRecalcularPromediosPie_();
+    enlazarEventosTabla_();
+    nmAplicarBloqueoEdicion();
+
+    if (wrap) wrap.scrollLeft = prevScrollLeft;
+  }
+
+  function nmCalcularPromedioEstudiante_(a) {
+    var cols = (planillaActual && planillaActual.columnas) ? planillaActual.columnas : [];
+    var escalaEntera = Boolean(planillaActual && planillaActual.escalaEntera);
+    var suma = 0, cnt = 0;
+
+    cols.forEach(function(c, cIdx) {
+      var val = nmObtenerValorNotaActual_(a.fila, c.col, cIdx);
+      var p = nmParsearNota_(val, escalaEntera);
+      if (p.ok && p.tipo === 'num') {
+        suma += p.num;
+        cnt++;
+      }
+    });
+
+    if (cnt === 0) return { num: null, texto: 'S/N', cls: 'nm-prom-sn' };
+    var prom = Math.round((suma / cnt) * 10) / 10;
+    return { num: prom, texto: nmFmtNota_(prom), cls: prom < 4 ? 'nm-prom-rojo' : 'nm-prom-azul' };
+  }
+
+  function nmRecalcularPromediosPie_() {
+    if (!planillaActual) return;
+    var cols = planillaActual.columnas || [];
+    var alumnos = planillaActual.alumnos || [];
+    var escalaEntera = Boolean(planillaActual.escalaEntera);
+
+    cols.forEach(function(c, cIdx) {
+      var suma = 0, cnt = 0;
+      alumnos.forEach(function(a) {
+        var val = nmObtenerValorNotaActual_(a.fila, c.col, cIdx);
+        var p = nmParsearNota_(val, escalaEntera);
+        if (p.ok && p.tipo === 'num') { suma += p.num; cnt++; }
+      });
+      var cell = document.getElementById('nm-prom-col-' + cIdx);
+      if (cell) {
+        if (cnt > 0) {
+          var pm = Math.round((suma / cnt) * 10) / 10;
+          cell.textContent = nmFmtNota_(pm);
+          cell.style.color = pm < 4 ? '#dc2626' : '#1d4ed8';
+        } else {
+          cell.textContent = 'S/N';
+          cell.style.color = '#64748b';
+        }
+      }
+    });
+
+    var sumaGen = 0, cntGen = 0;
+    alumnos.forEach(function(a) {
+      var pr = nmCalcularPromedioEstudiante_(a);
+      if (pr.num !== null) { sumaGen += pr.num; cntGen++; }
+    });
+    var genCell = document.getElementById('nm-prom-general');
+    if (genCell) {
+      if (cntGen > 0) {
+        var pg = Math.round((sumaGen / cntGen) * 10) / 10;
+        genCell.textContent = nmFmtNota_(pg);
+        genCell.style.color = pg < 4 ? '#dc2626' : '#1d4ed8';
+      } else {
+        genCell.textContent = 'S/N';
+        genCell.style.color = '#64748b';
+      }
+    }
+  }
+
+  function enlazarEventosTabla_() {
+    var tabla = nmBuscarTablaNotas_();
+    if (!tabla) return;
+
+    tabla.querySelectorAll('.nm-nota-input').forEach(function(inp) {
+      inp.addEventListener('input', function() {
+        var fila = Number(inp.dataset.fila);
+        var aIdx = Number(inp.dataset.aidx);
+        var col = Number(inp.dataset.col);
+        var cIdx = Number(inp.dataset.cidx);
+        var key = fila + '_' + col;
+        var orig = nmStr_(planillaActual.alumnos[aIdx].notas[cIdx]).trim();
+        var val = nmStr_(inp.value);
+
+        if (val.trim() === orig) delete notasEditadas[key];
+        else notasEditadas[key] = val;
+
+        var p = nmParsearNota_(val, Boolean(planillaActual.escalaEntera));
+        inp.classList.remove('nm-inp-err', 'nm-inp-azul', 'nm-inp-rojo', 'nm-inp-pend', 'nm-inp-dirty');
+        if (!p.ok) inp.classList.add('nm-inp-err');
+        else if (p.tipo === 'pend') inp.classList.add('nm-inp-pend');
+        else if (p.tipo === 'num') inp.classList.add(p.num < 4 ? 'nm-inp-rojo' : 'nm-inp-azul');
+        if (val.trim() !== orig) inp.classList.add('nm-inp-dirty');
+
+        var est = planillaActual.alumnos[aIdx];
+        var pr = nmCalcularPromedioEstudiante_(est);
+        var promCell = document.getElementById('nm-prom-est-' + aIdx);
+        if (promCell) {
+          promCell.textContent = pr.texto;
+          promCell.className = 'nm-td-prom ' + pr.cls;
+        }
+        nmRecalcularPromediosPie_();
+        actualizarGraficoColumna_(cIdx);
+        nmActualizarBotonesEstado_();
+      });
+
+      inp.addEventListener('keydown', function(e) {
+        if (e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        var dir = (e.key === 'ArrowUp') ? -1 : 1;
+        var col = inp.dataset.col;
+        var aIdx = Number(inp.dataset.aidx);
+        var todos = Array.from(tabla.querySelectorAll('.nm-nota-input')).filter(function(el) {
+          return String(el.dataset.col) === String(col);
+        });
+        for (var nextIdx = aIdx + dir; nextIdx >= 0 && nextIdx < todos.length; nextIdx += dir) {
+          var cand = todos[nextIdx];
+          if (!cand.disabled && cand.dataset.nmFormulaLock !== '1') {
+            cand.focus();
+            cand.select();
+            break;
+          }
+        }
+      });
+    });
+
+    tabla.querySelectorAll('.nm-col-titulo-input').forEach(function(inp) {
+      inp.addEventListener('input', function() {
+        var col = Number(inp.dataset.col);
+        var cIdx = Number(inp.dataset.cidx);
+        var cOrig = planillaActual.columnas[cIdx];
+        var prev = edicionesTitulos[col] || { titulo: nmStr_(cOrig.titulo), fecha: nmStr_(cOrig.fecha) };
+        edicionesTitulos[col] = { titulo: inp.value, fecha: prev.fecha };
+
+        var h4 = document.getElementById('nm-chart-title-' + cIdx);
+        if (h4) {
+          var t = inp.value.trim();
+          h4.textContent = 'Nota ' + (cIdx + 1) + (t ? (' — ' + t) : '');
+        }
+        nmActualizarBotonesEstado_();
+      });
+    });
+
+    tabla.querySelectorAll('.nm-col-cal-select').forEach(function(sel) {
+      sel.addEventListener('change', function() {
+        if (sel.value === '') return;
+        var ev = (planillaActual.calendarioSugerencias || [])[Number(sel.value)];
+        if (!ev) return;
+        var col = Number(sel.dataset.col);
+        edicionesTitulos[col] = {
+          titulo: nmStr_(ev.detalle || 'Evaluación programada'),
+          fecha: nmStr_(ev.fecha)
+        };
+        renderizarTablaLibro();
+        renderizarGraficosNotas();
+        nmActualizarBotonesEstado_();
+      });
+    });
+  }
+
+  // === CONTROL DE EDICIÓN POR COLUMNA ===
+  function nmGuardarSnapshotCol_(colStr) {
+    _nmSnapshotVals = {};
+    var colNum = Number(colStr);
+    if (planillaActual && Array.isArray(planillaActual.alumnos)) {
+      planillaActual.alumnos.forEach(function(a) {
+        var key = a.fila + '_' + colNum;
+        if (Object.prototype.hasOwnProperty.call(notasEditadas, key)) {
+          _nmSnapshotVals[key] = notasEditadas[key];
+        }
+      });
+    }
+    _nmSnapshotMeta = Object.prototype.hasOwnProperty.call(edicionesTitulos, colNum)
+      ? { titulo: edicionesTitulos[colNum].titulo, fecha: edicionesTitulos[colNum].fecha }
+      : null;
+  }
+
+  function nmRestaurarSnapshotCol_(colStr) {
+    var colNum = Number(colStr);
+    if (planillaActual && Array.isArray(planillaActual.alumnos)) {
+      planillaActual.alumnos.forEach(function(a) {
+        var key = a.fila + '_' + colNum;
+        if (Object.prototype.hasOwnProperty.call(_nmSnapshotVals, key)) {
+          notasEditadas[key] = _nmSnapshotVals[key];
+        } else {
+          delete notasEditadas[key];
+        }
+      });
+    }
+    if (_nmSnapshotMeta) {
+      edicionesTitulos[colNum] = { titulo: _nmSnapshotMeta.titulo, fecha: _nmSnapshotMeta.fecha };
+    } else {
+      delete edicionesTitulos[colNum];
+    }
+    renderizarTablaLibro();
+    renderizarGraficosNotas();
+    nmActualizarBotonesEstado_();
+  }
+
+  window.nmToggleEdicionColumna = function(colVal) {
+    if (operacionEnCurso || colVal === undefined || colVal === null || colVal === '') return;
+    var colStr = String(colVal);
+
+    if (!_nmEditando) {
+      _nmColActiva = colStr;
+      _nmEditando = true;
+      nmGuardarSnapshotCol_(colStr);
+      nmAplicarBloqueoEdicion();
+    } else if (String(_nmColActiva) === colStr) {
+      nmRestaurarSnapshotCol_(colStr);
+      _nmEditando = false;
+      _nmColActiva = null;
+      _nmSnapshotVals = {};
+      _nmSnapshotMeta = null;
+      nmAplicarBloqueoEdicion();
+    } else {
+      if (!confirm('¿Cambiar de nota? Los cambios sin guardar en la columna anterior se revertirán.')) return;
+      var anterior = _nmColActiva;
+      nmRestaurarSnapshotCol_(anterior);
+      _nmColActiva = colStr;
+      _nmEditando = true;
+      nmGuardarSnapshotCol_(colStr);
+      nmAplicarBloqueoEdicion();
+    }
+  };
+
+  window.nmAplicarBloqueoEdicion = function() {
+    var tabla = nmBuscarTablaNotas_();
+    if (!tabla) return;
+
+    tabla.querySelectorAll('tbody input').forEach(function(el) {
+      el.disabled = true;
+    });
+    tabla.querySelectorAll('thead input, thead select').forEach(function(el) {
+      el.disabled = true;
+    });
+    tabla.querySelectorAll('.nm-col-activa').forEach(function(el) {
+      el.classList.remove('nm-col-activa');
+    });
+
+    tabla.querySelectorAll('.nm-col-btn-editar').forEach(function(btn) {
+      var activa = _nmEditando && String(btn.dataset.col) === String(_nmColActiva);
+      btn.disabled = operacionEnCurso;
+      btn.classList.toggle('activo', activa);
+      btn.textContent = activa ? '🔒 Cancelar' : '✏️ Editar';
+    });
+
+    if (!_nmEditando || !_nmColActiva) return;
+
+    var thRef = Array.from(tabla.querySelectorAll('thead th.nm-th-nota')).find(function(th) {
+      return String(th.dataset.col) === String(_nmColActiva);
+    });
+    var cellIdx = thRef ? thRef.cellIndex : -1;
+    if (thRef) thRef.classList.add('nm-col-activa');
+
+    if (cellIdx >= 0) {
+      tabla.querySelectorAll('tbody tr').forEach(function(tr) {
+        if (tr.cells[cellIdx]) tr.cells[cellIdx].classList.add('nm-col-activa');
+      });
+    }
+    tabla.querySelectorAll('thead input, thead select').forEach(function(el) {
+      if (String(el.dataset.col) === String(_nmColActiva)) el.disabled = false;
+    });
+    tabla.querySelectorAll('tbody input').forEach(function(inp) {
+      if (String(inp.dataset.col) === String(_nmColActiva) && inp.dataset.nmFormulaLock !== '1') {
+        inp.disabled = false;
+      }
+    });
+  };
+
+  window.nmFinalizarEdicionTrasGuardar = function() {
+    _nmEditando = false;
+    _nmColActiva = null;
+    _nmSnapshotVals = {};
+    _nmSnapshotMeta = null;
+    nmAplicarBloqueoEdicion();
+  };
+
+  // === GRÁFICOS POR EVALUACIÓN ===
+  function destruirGraficosNM_() {
+    chartInstancesNM.forEach(function(ch) {
+      try { if (ch && typeof ch.destroy === 'function') ch.destroy(); } catch (e) {}
+    });
+    chartInstancesNM = [];
+  }
+
+  function calcularConteoColumna_(cIdx) {
+    var aprob = 0, reprob = 0, pend = 0;
+    if (!planillaActual) return { aprob: 0, reprob: 0, pend: 0 };
+    var c = planillaActual.columnas[cIdx];
+    var escalaEntera = Boolean(planillaActual.escalaEntera);
+    (planillaActual.alumnos || []).forEach(function(a) {
+      var val = nmObtenerValorNotaActual_(a.fila, c.col, cIdx);
+      var p = nmParsearNota_(val, escalaEntera);
+      if (!p.ok) return;
+      if (p.tipo === 'pend') pend++;
+      else if (p.tipo === 'num') {
+        if (p.num >= 4) aprob++;
+        else reprob++;
+      }
+    });
+    return { aprob: aprob, reprob: reprob, pend: pend };
+  }
+
+  function actualizarGraficoColumna_(cIdx) {
+    var ch = chartInstancesNM[cIdx];
+    var cnt = calcularConteoColumna_(cIdx);
+    var meta = document.getElementById('nm-chart-meta-' + cIdx);
+    if (meta) {
+      meta.textContent = 'Aprobados: ' + cnt.aprob + ' · Desaprobados: ' + cnt.reprob + ' · Pendientes: ' + cnt.pend;
+    }
+    if (ch && ch.data && ch.data.datasets && ch.data.datasets[0]) {
+      ch.data.datasets[0].data = [cnt.aprob, cnt.reprob, cnt.pend];
+      ch.update('none');
+    } else {
+      renderizarGraficosNotas();
+    }
+  }
+
+  function renderizarGraficosNotas() {
+    var grid = document.getElementById('nm-charts-grid');
+    if (!grid || !planillaActual) return;
+
+    destruirGraficosNM_();
+    var cols = planillaActual.columnas || [];
+    var conDatos = [];
+
+    cols.forEach(function(c, cIdx) {
+      var cnt = calcularConteoColumna_(cIdx);
+      if (cnt.aprob + cnt.reprob + cnt.pend > 0) {
+        conDatos.push({ c: c, cIdx: cIdx, cnt: cnt });
+      }
+    });
+
+    if (conDatos.length === 0) {
+      grid.innerHTML = '<div style="color:#64748b; font-size:13px; background:#ffffff; border:1px dashed #cbd5e1; border-radius:14px; padding:16px;">Aún no hay calificaciones registradas para graficar.</div>';
+      return;
+    }
+
+    var html = '';
+    conDatos.forEach(function(item) {
+      var ed = edicionesTitulos[item.c.col] || { titulo: nmStr_(item.c.titulo), fecha: nmStr_(item.c.fecha) };
+      var t = nmStr_(ed.titulo).trim();
+      var titulo = 'Nota ' + (item.cIdx + 1) + (t ? (' — ' + t) : '');
+      html += '<div class="nm-chart-card">' +
+        '<h4 id="nm-chart-title-' + item.cIdx + '">' + nmEscaparHtml_(titulo) + '</h4>' +
+        '<div id="nm-chart-meta-' + item.cIdx + '" class="nm-chart-meta">Aprobados: ' + item.cnt.aprob + ' · Desaprobados: ' + item.cnt.reprob + ' · Pendientes: ' + item.cnt.pend + '</div>' +
+        '<div class="nm-chart-canvas-box"><canvas id="nm-chart-cv-' + item.cIdx + '"></canvas></div>' +
+      '</div>';
+    });
+    grid.innerHTML = html;
+
+    if (typeof Chart === 'undefined') return;
+
+    conDatos.forEach(function(item) {
+      var cv = document.getElementById('nm-chart-cv-' + item.cIdx);
+      if (!cv) return;
+      var chart = new Chart(cv.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: ['Aprobados (≥4,0)', 'Desaprobados (<4,0)', 'Pendientes (P)'],
+          datasets: [{
+            label: 'Estudiantes',
+            data: [item.cnt.aprob, item.cnt.reprob, item.cnt.pend],
+            backgroundColor: ['#10b981', '#ef4444', '#f59e0b'],
+            borderRadius: 8
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            y: { beginAtZero: true, ticks: { precision: 0, stepSize: 1 } }
+          }
+        }
+      });
+      chartInstancesNM[item.cIdx] = chart;
+    });
+  }
+
+  // === REFRESCAR "LISTADO DE NOTAS" EN INDEX.HTML (NUEVO O ANTIGUO) ===
+  function nmActualizarListadoDocenteFondo_(lista) {
+    if (!Array.isArray(lista)) return;
+
+    var tbodyNuevo = document.getElementById('tbody-notas');
+    if (tbodyNuevo) {
+      tbodyNuevo.innerHTML = lista.map(function(est) {
+        var notasHtml = (est.notas || []).map(function(n) {
+          var s = nmStr_(n).trim();
+          var num = Number(s.replace(',', '.'));
+          var cls = s.toUpperCase() === 'P' ? 'pend' : (!isNaN(num) && (num >= 10 ? num / 10 : num) < 4 ? 'roja' : '');
+          return '<span class="nota-chip ' + cls + '">' + nmEscaparHtml_(s) + '</span>';
+        }).join('') || '<span class="empty-msg">-</span>';
+
+        var promTxt = nmStr_(est.promedioEst || 'S/N');
+        var pNum = Number(promTxt.replace(',', '.'));
+        var pCls = (!isNaN(pNum) && promTxt !== 'S/N' && (pNum >= 10 ? pNum / 10 : pNum) < 4) ? 'roja' : '';
+        return '<tr>' +
+          '<td class="center">' + nmEscaparHtml_(est.numLista) + '</td>' +
+          '<td><strong>' + nmEscaparHtml_(est.nombre) + '</strong></td>' +
+          '<td>' + notasHtml + '</td>' +
+          '<td class="center"><span class="nota-chip ' + pCls + '">' + nmEscaparHtml_(promTxt) + '</span></td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    var tbodyViejo = document.getElementById('tbody-doc-asig-notas');
+    if (tbodyViejo) {
+      var html = '';
+      lista.forEach(function(est) {
+        var pills = (est.notas || []).map(function(n) {
+          var s = nmStr_(n).trim();
+          var num = Number(s.replace(',', '.'));
+          var style = '';
+          if (s.toUpperCase() === 'P') style = 'background:#fffbeb;color:#92400e;border-color:#fde68a;';
+          else if (!isNaN(num) && (num >= 10 ? num / 10 : num) < 4) style = 'background:#fef2f2;color:#991b1b;border-color:#fecaca;';
+          return '<span class="nota-pill" style="' + style + '">' + nmEscaparHtml_(s) + '</span>';
+        }).join('');
+        var promTxt = nmStr_(est.promedioEst || 'S/N');
+        var pNum = Number(promTxt.replace(',', '.'));
+        var pStyle = (!isNaN(pNum) && promTxt !== 'S/N' && (pNum >= 10 ? pNum / 10 : pNum) < 4) ? 'color:#dc2626;' : '';
+        html += '<tr>' +
+          '<td class="center">' + nmEscaparHtml_(est.numLista) + '</td>' +
+          '<td>' + nmEscaparHtml_(est.nombre) + '</td>' +
+          '<td><div class="notas-strip">' + (pills || '<span style="color:#94a3b8;font-size:12px;">Sin notas</span>') + '</div></td>' +
+          '<td class="center" style="font-weight:700;' + pStyle + '">' + nmEscaparHtml_(promTxt) + '</td>' +
+        '</tr>';
+      });
+      tbodyViejo.innerHTML = html;
+    }
+
+    var asigAct = nmGetAsigActual_();
+    var estado = nmGetEstadoDoc_();
+    if (estado && estado.datosAsignaturasDocente && asigAct) {
+      estado.datosAsignaturasDocente[asigAct.curso + '||' + asigAct.asignatura] = lista;
+    }
+  }
+
+  // === VENTANA CENTRADA DE GUARDADO (SUBIENDO / ¡TODO LISTO!) ===
+  window.nmMostrarGuardandoNotas = function() {
+    var modal = document.getElementById('nm-modal-guardado');
+    var boxCargando = document.getElementById('nm-save-estado-cargando');
+    var boxOk = document.getElementById('nm-save-estado-ok');
+    if (!modal) return;
+    modal.dataset.estado = 'loading';
+    boxCargando.style.display = 'block';
+    boxOk.style.display = 'none';
+    modal.style.display = 'flex';
+  };
+
+  window.nmMostrarGuardadoListo = function(cantNotas, cantMetas) {
+    var modal = document.getElementById('nm-modal-guardado');
+    var boxCargando = document.getElementById('nm-save-estado-cargando');
+    var boxOk = document.getElementById('nm-save-estado-ok');
+    var txt = document.getElementById('nm-save-ok-texto');
+    var btnOk = document.getElementById('nm-save-btn-ok');
+    if (!modal) return;
+
+    var partes = [];
+    if (typeof cantNotas === 'number' && cantNotas > 0) partes.push(cantNotas + ' calificación(es)');
+    if (typeof cantMetas === 'number' && cantMetas > 0) partes.push(cantMetas + ' título(s)/fecha(s)');
+    if (txt) {
+      if (partes.length > 0) {
+        txt.textContent = 'Se guardaron ' + partes.join(' y ') + ' correctamente en Google Sheets.';
+      } else {
+        txt.textContent = 'Tus cambios quedaron guardados correctamente en Google Sheets.';
+      }
+    }
+
+    modal.dataset.estado = 'ok';
+    boxCargando.style.display = 'none';
+    boxOk.style.display = 'block';
+    modal.style.display = 'flex';
+    if (btnOk) setTimeout(function() { btnOk.focus(); }, 50);
+  };
+
+  window.nmOcultarModalGuardado = function() {
+    var modal = document.getElementById('nm-modal-guardado');
+    if (!modal) return;
+    modal.dataset.estado = '';
+    modal.style.display = 'none';
+  };
+
+  window.nmCerrarGuardadoYVolver = function() {
+    nmOcultarModalGuardado();
+  };
+
+  // === GUARDAR PLANILLA ===
+  window.nmGuardarPlanilla = function() {
+    var asigAct = nmGetAsigActual_();
+    if (operacionEnCurso || !planillaActual || !asigAct) return;
+    var cred = nmObtenerCredenciales_();
+    if (!cred.rut || !cred.clave) {
+      nmAbrirEditorNotas();
+      return;
+    }
+
+    var calc = nmCalcularCambios_();
+    if (calc.errores.length > 0) {
+      mostrarEstado('Corrige antes de guardar: ' + calc.errores[0].mensaje, 'err', false);
+      var firstErr = calc.errores[0];
+      var tabla = nmBuscarTablaNotas_();
+      if (tabla) {
+        var target = Array.from(tabla.querySelectorAll('.nm-nota-input')).find(function(el) {
+          return Number(el.dataset.fila) === Number(firstErr.fila) && Number(el.dataset.col) === Number(firstErr.col);
+        });
+        if (target) { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (!target.disabled) target.focus(); }
+      }
+      return;
+    }
+
+    if (calc.cambios.length === 0 && calc.metadatos.length === 0) {
+      mostrarEstado('No hay cambios pendientes para guardar.', 'info', false);
+      return;
+    }
+
+    var reemplazos = calc.cambios.filter(function(x) { return nmStr_(x.antes).trim() !== ''; });
+    if (reemplazos.length > 0) {
+      var resumen = reemplazos.map(function(r) {
+        return '• ' + r.nombre + ': ' + r.antes + ' → ' + (r.nueva !== '' ? r.nueva : '(borrar)');
+      }).join('\n');
+      if (!confirm('Se reemplazarán ' + reemplazos.length + ' nota(s) existente(s) (quedará registro en Bitácora):\n\n' + resumen)) {
+        return;
+      }
+    }
+
+    var cantNotas = calc.cambios.length;
+    var cantMetas = calc.metadatos.length;
+
+    operacionEnCurso = true;
+    nmActualizarBotonesEstado_();
+    nmAplicarBloqueoEdicion();
+    mostrarEstado('', '', false);
+    nmMostrarGuardandoNotas();
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        operacionEnCurso = false;
+        var nuevaPlanilla = (res && res.planilla) ? res.planilla : ((res && Array.isArray(res.columnas)) ? res : null);
+        if (nuevaPlanilla) {
+          nmAplicarPlanillaRecargada_(nuevaPlanilla);
+        } else {
+          notasEditadas = {};
+          edicionesTitulos = {};
+        }
+        if (res && Array.isArray(res.listaDocenteActualizada)) {
+          nmActualizarListadoDocenteFondo_(res.listaDocenteActualizada);
+        }
+        nmFinalizarEdicionTrasGuardar();
+        nmActualizarBotonesEstado_();
+        nmMostrarGuardadoListo(cantNotas, cantMetas);
+      })
+      .withFailureHandler(function(err) {
+        operacionEnCurso = false;
+        nmOcultarModalGuardado();
+        if (nmEsErrorBloqueoUTP_(err)) {
+          nmMostrarBloqueadoUTP(err);
+          nmAplicarBloqueoEdicion();
+          nmActualizarBotonesEstado_();
+          return;
+        }
+        var msg = (err && err.message) ? err.message : nmStr_(err);
+        if (nmEsErrorClave_(msg)) {
+          claveActiva = '';
+          rutClaveActiva = '';
+          window._claveSesionDocente = '';
+        }
+        mostrarEstado('No se pudo guardar: ' + msg, 'err', false);
+        nmAplicarBloqueoEdicion();
+        nmActualizarBotonesEstado_();
+      })
+      .guardarPlanillaNotas(
+        cred.rut,
+        cred.clave,
+        asigAct.curso,
+        asigAct.asignatura,
+        calc.cambios,
+        calc.metadatos
+      );
+  };
+
+  // === MODAL DE CALENDARIO AL PRESIONAR "AGREGAR NOTA" ===
+  function nmEsAsignaturaDelDocente_(curso, asig) {
+    var estado = nmGetEstadoDoc_();
+    if (!estado || !estado.asignaciones) return false;
+    var cN = nmNormTxt_(curso), aN = nmNormTxt_(asig);
+    return estado.asignaciones.some(function(a) {
+      return (nmNormTxt_(a.curso) === cN || nmNormTxt_(a.curso) === 'todos') &&
+        nmNormTxt_(a.asignatura) === aN;
+    });
+  }
+
+  function nmMostrarMsgCal_(texto, tipo) {
+    var box = document.getElementById('nm-cal-msg');
+    if (!box) return;
+    if (!texto) { box.style.display = 'none'; return; }
+    box.style.display = 'block';
+    box.style.padding = '9px 12px';
+    box.style.borderRadius = '10px';
+    if (tipo === 'ok') {
+      box.style.background = '#ecfdf5';
+      box.style.border = '1px solid #a7f3d0';
+      box.style.color = '#065f46';
+    } else {
+      box.style.background = '#fef2f2';
+      box.style.border = '1px solid #fecaca';
+      box.style.color = '#991b1b';
+    }
+    box.textContent = texto;
+  }
+
+  window.nmAbrirModalCalendarioNota = function() {
+    if (operacionEnCurso) return;
+    var asigAct = nmGetAsigActual_();
+    if (!asigAct || !asigAct.curso) {
+      alert('Primero selecciona un curso y asignatura.');
+      return;
+    }
+    if (_nmEditando && nmHayCambiosPendientes_() && !confirm('Tienes cambios en edición sin guardar. ¿Abrir el calendario de todas formas?')) {
+      return;
+    }
+
+    var curso = asigAct.curso;
+    var asig = asigAct.asignatura;
+    document.getElementById('nm-cal-modal-sub').textContent = curso + ' — ' + asig;
+    document.getElementById('nm-cal-asig').value = asig;
+    document.getElementById('nm-cal-detalle').value = '';
+    var inpNomCal = document.getElementById('nm-cal-nombre');
+    if (inpNomCal) inpNomCal.value = '';
+    document.getElementById('nm-cal-panel-dia').style.display = 'none';
+    nmMostrarMsgCal_('', '');
+    _nmCalFechaYMD = '';
+    _nmCalFechaDMY = '';
+
+    var cols = (planillaActual && Array.isArray(planillaActual.columnas)) ? planillaActual.columnas : [];
+    var sugerido = cols.length + 1;
+    var idxVacia = cols.findIndex(function(c) {
+      return !c.tieneNotas && !nmStr_(c.titulo).trim() && !nmStr_(c.fecha).trim();
+    });
+    if (idxVacia !== -1) sugerido = idxVacia + 1;
+
+    var maxOpt = Math.max(10, cols.length + 2);
+    var selNota = document.getElementById('nm-cal-num-nota');
+    var opts = '<option value="">Automático por fecha</option>';
+    for (var i = 1; i <= maxOpt; i++) {
+      opts += '<option value="' + i + '">Nota ' + i + '</option>';
+    }
+    selNota.innerHTML = opts;
+    selNota.value = String(sugerido);
+    nmCalActualizarHintNota();
+
+    var hoy = new Date();
+    _nmCalAnio = hoy.getFullYear();
+    _nmCalMes = hoy.getMonth();
+
+    document.getElementById('nm-modal-calendario').style.display = 'flex';
+    nmCalDibujarGrid_();
+
+    var syncInfo = document.getElementById('nm-cal-sync-info');
+    if (syncInfo) syncInfo.style.display = 'block';
+    google.script.run
+      .withSuccessHandler(function(cal) {
+        if (syncInfo) syncInfo.style.display = 'none';
+        if (Array.isArray(cal)) {
+          nmSincronizarCalendarioVistas_(cal);
+          nmCalDibujarGrid_();
+          if (_nmCalFechaYMD) nmCalSeleccionarDia(_nmCalFechaYMD, _nmCalFechaDMY);
+        }
+      })
+      .withFailureHandler(function() {
+        if (syncInfo) syncInfo.style.display = 'none';
+      })
+      .obtenerCalendarioFresco();
+  };
+
+  window.nmCerrarModalCalendarioNota = function() {
+    var modal = document.getElementById('nm-modal-calendario');
+    if (modal) modal.style.display = 'none';
+  };
+
+  window.nmCalActualizarHintNota = function() {
+    var hint = document.getElementById('nm-cal-nota-hint');
+    if (!hint) return;
+    var val = Number(document.getElementById('nm-cal-num-nota').value || 0);
+    var cols = (planillaActual && Array.isArray(planillaActual.columnas)) ? planillaActual.columnas : [];
+    if (!val) {
+      hint.textContent = 'Se guardará en Calendario y se creará una columna nueva en Sheets.';
+      return;
+    }
+    var cExist = cols[val - 1];
+    if (cExist && !cExist.tieneNotas && !nmStr_(cExist.titulo).trim() && !nmStr_(cExist.fecha).trim()) {
+      hint.textContent = 'Se vinculará automáticamente a la columna Nota ' + val + ' (Sheets Col. ' + (cExist.colLetra || '?') + ') que está vacía.';
+    } else if (cExist) {
+      hint.textContent = 'Nota ' + val + ' ya existe en Sheets; se insertará una columna nueva antes de Promedio.';
+    } else {
+      hint.textContent = 'Se creará la columna Nota ' + val + ' en Sheets antes de Promedio.';
+    }
+  };
+
+  window.nmCalMoverMes = function(delta) {
+    _nmCalMes += delta;
+    if (_nmCalMes < 0) { _nmCalMes = 11; _nmCalAnio--; }
+    if (_nmCalMes > 11) { _nmCalMes = 0; _nmCalAnio++; }
+    nmCalDibujarGrid_();
+  };
+
+  function nmCalDibujarGrid_() {
+    var meses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+    document.getElementById('nm-cal-titulo-mes').textContent = meses[_nmCalMes] + ' ' + _nmCalAnio;
+
+    var grid = document.getElementById('nm-cal-grid');
+    var asigAct = nmGetAsigActual_();
+    var curso = asigAct ? asigAct.curso : '';
+    var cursoNorm = nmNormTxt_(curso);
+    var estado = nmGetEstadoDoc_();
+    var calendario = (estado && Array.isArray(estado.calendario)) ? estado.calendario : [];
+
+    var primerDia = (new Date(_nmCalAnio, _nmCalMes, 1).getDay() + 6) % 7;
+    var diasMes = new Date(_nmCalAnio, _nmCalMes + 1, 0).getDate();
+
+    var html = '';
+    for (var i = 0; i < primerDia; i++) {
+      html += '<div class="nm-cal-day vacio"></div>';
+    }
+
+    for (var d = 1; d <= diasMes; d++) {
+      var mm = String(_nmCalMes + 1).padStart(2, '0');
+      var dd = String(d).padStart(2, '0');
+      var ymd = _nmCalAnio + '-' + mm + '-' + dd;
+      var dmy = dd + '/' + mm + '/' + _nmCalAnio;
+
+      var evalsDia = calendario.filter(function(ev) {
+        return nmNormTxt_(ev.curso) === cursoNorm && nmNormFechaDMY_(ev.fecha) === dmy;
+      });
+      var lleno = evalsDia.length >= 3;
+      var sel = ymd === _nmCalFechaYMD;
+
+      var pills = evalsDia.slice(0, 3).map(function(ev) {
+        return '<div class="nm-cal-pill" title="' + nmEscaparHtml_(ev.asignatura + ': ' + (ev.detalle || '')) + '">' +
+          nmEscaparHtml_(ev.asignatura) + '</div>';
+      }).join('');
+
+      html += '<div class="nm-cal-day' + (lleno ? ' lleno' : '') + (sel ? ' seleccionado' : '') + '" ' +
+        'onclick="nmCalSeleccionarDia(\'' + ymd + '\', \'' + dmy + '\')">' +
+        '<div class="nm-cal-day-top"><span>' + d + '</span>' +
+          (evalsDia.length > 0
+            ? '<span class="nm-cal-cupo' + (lleno ? ' lleno' : '') + '">' + evalsDia.length + '/3</span>'
+            : '') +
+        '</div>' + pills + '</div>';
+    }
+    grid.innerHTML = html;
+  }
+
+  window.nmCalSeleccionarDia = function(ymd, dmy) {
+    _nmCalFechaYMD = ymd;
+    _nmCalFechaDMY = nmNormFechaDMY_(dmy);
+    nmCalDibujarGrid_();
+
+    var asigAct = nmGetAsigActual_();
+    var curso = asigAct ? asigAct.curso : '';
+    var estado = nmGetEstadoDoc_();
+    var evalsHoy = ((estado && estado.calendario) || []).filter(function(ev) {
+      return nmNormTxt_(ev.curso) === nmNormTxt_(curso) && nmNormFechaDMY_(ev.fecha) === _nmCalFechaDMY;
+    });
+
+    var panel = document.getElementById('nm-cal-panel-dia');
+    panel.style.display = 'block';
+    document.getElementById('nm-cal-titulo-dia').textContent = '📅 ' + curso + ' — ' + _nmCalFechaDMY + ' (' + evalsHoy.length + '/3)';
+
+    var lista = document.getElementById('nm-cal-lista-evals');
+    if (evalsHoy.length === 0) {
+      lista.innerHTML = '<p style="font-size:13px; color:#64748b; margin:0;">No hay evaluaciones agendadas para este día.</p>';
+    } else {
+      lista.innerHTML = evalsHoy.map(function(ev) {
+        var puedeBorrar = nmEsAsignaturaDelDocente_(ev.curso, ev.asignatura);
+        var tagNota = ev.numNota
+          ? ' <span style="font-size:11px; background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe; padding:2px 6px; border-radius:6px; font-weight:700;">Nota ' + nmEscaparHtml_(ev.numNota) + '</span>'
+          : '';
+        return '<div style="display:flex; justify-content:space-between; align-items:center; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:9px 12px; margin-bottom:6px; gap:8px;">' +
+          '<div><strong style="color:#0f1f44; font-size:13px;">' + nmEscaparHtml_(ev.asignatura) + '</strong>' + tagNota +
+            '<div style="font-size:12.5px; color:#475569;">' + nmEscaparHtml_(ev.detalle || 'Evaluación programada') + '</div></div>' +
+          (puedeBorrar
+            ? '<button type="button" onclick="nmCalBorrarEval(' + Number(ev.filaSheet) + ')" style="background:#fef2f2; color:#991b1b; border:1px solid #fecaca; padding:5px 10px; border-radius:8px; font-weight:700; font-size:11.5px; cursor:pointer; flex-shrink:0;">🗑️ Borrar</button>'
+            : '<span style="font-size:11px; font-weight:700; color:#64748b; background:#f1f5f9; padding:3px 8px; border-radius:8px; flex-shrink:0;">Solo lectura</span>') +
+        '</div>';
+      }).join('');
+    }
+
+    var form = document.getElementById('nm-cal-form');
+    if (evalsHoy.length >= 3) {
+      form.style.display = 'none';
+      nmMostrarMsgCal_('⚠️ Este día ya cuenta con 3 calificaciones asignadas, elige otra fecha.', 'err');
+    } else {
+      form.style.display = 'block';
+      nmMostrarMsgCal_('', '');
+    }
+    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+
+  window.nmCalBorrarEval = function(filaSheet) {
+    if (!confirm('¿Deseas borrar esta evaluación del calendario?')) return;
+    var cred = nmObtenerCredenciales_();
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (!res || res.error) {
+          alert('❌ ' + ((res && res.error) || 'No se pudo borrar.'));
+          return;
+        }
+        if (res.calendario) {
+          nmSincronizarCalendarioVistas_(res.calendario);
+          nmCalDibujarGrid_();
+          nmCalSeleccionarDia(_nmCalFechaYMD, _nmCalFechaDMY);
+        }
+      })
+      .withFailureHandler(function(err) {
+        alert('❌ ' + ((err && err.message) || err));
+      })
+      .borrarEvaluacionCalendario(filaSheet, cred.rut);
+  };
+
+  window.nmCalGuardarYAgregarNota = function() {
+    var cred = nmObtenerCredenciales_();
+    var asigAct = nmGetAsigActual_();
+    var curso = asigAct.curso;
+    var asignatura = asigAct.asignatura;
+    var nombreEval = (document.getElementById('nm-cal-nombre').value || '').trim();
+    var descripcion = (document.getElementById('nm-cal-detalle').value || '').trim();
+    var detalle = nombreEval + ' — ' + descripcion;
+    var numNota = document.getElementById('nm-cal-num-nota').value;
+    var btn = document.getElementById('nm-cal-btn-guardar');
+
+    if (!_nmCalFechaYMD) {
+      nmMostrarMsgCal_('⚠️ Primero pincha un día en el calendario.', 'err');
+      return;
+    }
+    if (!nombreEval || !descripcion) {
+      nmMostrarMsgCal_('⚠️ Debes completar obligatoriamente el Nombre de la evaluación y la Descripción antes de guardar.', 'err');
+      if (!nombreEval) document.getElementById('nm-cal-nombre').focus();
+      else document.getElementById('nm-cal-detalle').focus();
+      return;
+    }
+    if (!cred.rut || !cred.clave) {
+      nmMostrarMsgCal_('⚠️ Falta clave docente activa. Vuelve a iniciar sesión.', 'err');
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Guardando…';
+    nmMostrarMsgCal_('', '');
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (res && res.calendario) {
+          nmSincronizarCalendarioVistas_(res.calendario);
+          nmCalDibujarGrid_();
+        }
+        if (!res || res.error) {
+          btn.disabled = false;
+          btn.textContent = '💾 Guardar en Calendario y Agregar Nota';
+          nmMostrarMsgCal_('⚠️ ' + ((res && res.error) || 'Error al guardar en Calendario.'), 'err');
+          if (_nmCalFechaYMD) nmCalSeleccionarDia(_nmCalFechaYMD, _nmCalFechaDMY);
+          return;
+        }
+
+        var cols = (planillaActual && Array.isArray(planillaActual.columnas)) ? planillaActual.columnas : [];
+        var idx = Number(numNota) - 1;
+        var usarExistente = Number(numNota) > 0 && cols[idx] &&
+          !cols[idx].tieneNotas && !nmStr_(cols[idx].titulo).trim() && !nmStr_(cols[idx].fecha).trim();
+
+        var runner = google.script.run
+          .withSuccessHandler(function(nuevaPlanilla) {
+            btn.disabled = false;
+            btn.textContent = '💾 Guardar en Calendario y Agregar Nota';
+            nmAplicarPlanillaRecargada_(nuevaPlanilla);
+            nmCerrarModalCalendarioNota();
+            mostrarEstado('✅ Evaluación agendada para ' + _nmCalFechaDMY + ' y columna lista.', 'ok', true);
+          })
+          .withFailureHandler(function(err) {
+            btn.disabled = false;
+            btn.textContent = '💾 Guardar en Calendario y Agregar Nota';
+            if (nmEsErrorBloqueoUTP_(err)) {
+              nmMostrarBloqueadoUTP(err);
+              return;
+            }
+            nmMostrarMsgCal_('⚠️ La evaluación SÍ quedó guardada en el Calendario, pero no se pudo preparar la columna en Sheets: ' + ((err && err.message) || err) + '. Para no duplicarla, cierra esta ventana.', 'err');
+          });
+
+        if (usarExistente) {
+          runner.obtenerPlanillaNotas(cred.rut, cred.clave, curso, asignatura);
+        } else {
+          runner.agregarColumnaNotaPlanilla(cred.rut, cred.clave, curso, asignatura);
+        }
+      })
+      .withFailureHandler(function(err) {
+        btn.disabled = false;
+        btn.textContent = '💾 Guardar en Calendario y Agregar Nota';
+        nmMostrarMsgCal_('❌ Error de conexión: ' + ((err && err.message) || err), 'err');
+      })
+      .guardarEvaluacionCalendario({
+        rut: cred.rut,
+        clave: cred.clave,
+        curso: curso,
+        asignatura: asignatura,
+        fecha: _nmCalFechaYMD,
+        nombreEvaluacion: nombreEval,
+        descripcion: descripcion,
+        detalle: detalle,
+        numNota: numNota
+      });
+  };
+
+  window.nmCalSoloAgregarColumna = function() {
+    var cred = nmObtenerCredenciales_();
+    var asigAct = nmGetAsigActual_();
+    if (!cred.rut || !cred.clave) { alert('Falta clave docente activa.'); return; }
+    if (planillaActual && planillaActual.puedeInsertarColumna === false) {
+      nmMostrarMsgCal_('No se puede insertar una columna automáticamente en esta hoja (falta columna Promedio o notas).', 'err');
+      return;
+    }
+    var btn = document.getElementById('nm-cal-btn-solo-col');
+    btn.disabled = true;
+    btn.textContent = 'Creando columna…';
+    google.script.run
+      .withSuccessHandler(function(nuevaPlanilla) {
+        btn.disabled = false;
+        btn.textContent = '➕ Solo agregar columna vacía (sin fecha)';
+        nmAplicarPlanillaRecargada_(nuevaPlanilla);
+        nmCerrarModalCalendarioNota();
+        mostrarEstado('✅ Nueva columna agregada en Google Sheets.', 'ok', true);
+      })
+      .withFailureHandler(function(err) {
+        btn.disabled = false;
+        btn.textContent = '➕ Solo agregar columna vacía (sin fecha)';
+        if (nmEsErrorBloqueoUTP_(err)) {
+          nmMostrarBloqueadoUTP(err);
+          return;
+        }
+        alert('❌ ' + ((err && err.message) || err));
+      })
+      .agregarColumnaNotaPlanilla(cred.rut, cred.clave, asigAct.curso, asigAct.asignatura);
+  };
+
+  // === CONTROL DE VENTANA "BLOQUEADO POR UTP" ===
+  window.nmEsErrorBloqueoUTP_ = function(err) {
+    var msg = nmStr_((err && err.message) ? err.message : err).trim();
+    return /(utp|admin|direcci[oó]n)\s*bloque[oó]|bloqueado\s*por\s*(utp|admin|direcci[oó]n)|ingreso\s+de\s+notas\s+bloqueado/i.test(msg);
+  };
+
+  window.nmMostrarBloqueadoUTP = function(mensajeOError) {
+    var modal = document.getElementById('nm-modal-bloqueado');
+    var desc = document.getElementById('nm-blq-desc');
+    var btn = document.getElementById('nm-blq-btn-inicio');
+    if (!modal) return;
+
+    if (typeof nmOcultarModalGuardado === 'function') {
+      nmOcultarModalGuardado();
+    } else {
+      var saveModal = document.getElementById('nm-modal-guardado');
+      if (saveModal) saveModal.style.display = 'none';
+    }
+    var calModal = document.getElementById('nm-modal-calendario');
+    if (calModal) calModal.style.display = 'none';
+
+    var txt = nmStr_((mensajeOError && mensajeOError.message) ? mensajeOError.message : mensajeOError)
+      .replace(/^error:\s*/i, '')
+      .trim();
+    if (desc) {
+      desc.textContent = txt || 'El ingreso de calificaciones está bloqueado en este momento por UTP para este periodo o asignatura.';
+    }
+
+    modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    if (btn) setTimeout(function() { btn.focus(); }, 60);
+  };
+
+  window.nmBlqIntentarClickAfuera = function(e) {
+    if (!e || e.target !== document.getElementById('nm-modal-bloqueado')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var card = document.getElementById('nm-blq-card');
+    var btn = document.getElementById('nm-blq-btn-inicio');
+    if (card) {
+      card.classList.remove('nm-blq-shake');
+      void card.offsetWidth;
+      card.classList.add('nm-blq-shake');
+    }
+    if (btn) btn.focus();
+  };
+
+  window.nmVolverAInicioDesdeBloqueo = function() {
+    var modal = document.getElementById('nm-modal-bloqueado');
+    if (modal) modal.style.display = 'none';
+
+    var calModal = document.getElementById('nm-modal-calendario');
+    if (calModal) calModal.style.display = 'none';
+    if (typeof nmOcultarModalGuardado === 'function') nmOcultarModalGuardado();
+
+    operacionEnCurso = false;
+    mostrarEstado('', '', false);
+
+    if (typeof nmFinalizarEdicionTrasGuardar === 'function') {
+      nmFinalizarEdicionTrasGuardar();
+    }
+
+    window._nmSaltarConfirmSalida = true;
+    if (typeof nmCerrarEditorNotas === 'function') {
+      nmCerrarEditorNotas(true);
+    } else if (typeof cerrarEditorNotas === 'function') {
+      cerrarEditorNotas();
+    }
+    window._nmSaltarConfirmSalida = false;
+
+    document.body.style.overflow = '';
+
+    var detalleAsig = document.getElementById('doc-asig-detalle-wrapper');
+    if (detalleAsig) detalleAsig.style.display = 'none';
+
+    if (typeof cambiarModoDocente === 'function') {
+      cambiarModoDocente('panel-doc-asignaturas', document.getElementById('btn-modo-asignaturas'));
+    }
+    if (typeof cambiarVistaDoc === 'function') {
+      cambiarVistaDoc('asignaturas');
+    }
+
+    var mobBtnCursos = document.querySelector('#mob-nav-docente .mob-nav-btn');
+    if (mobBtnCursos && typeof marcarMobNavActivo === 'function') {
+      marcarMobNavActivo(mobBtnCursos, '#mob-nav-docente');
+    }
+
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // === TECLADO (BLOQUEO UTP / ESCAPE POR PRIORIDAD DE VENTANAS) ===
+  document.addEventListener('keydown', function(e) {
+    var blqModal = document.getElementById('nm-modal-bloqueado');
+    if (blqModal && blqModal.style.display === 'flex') {
+      if (e.key === 'Escape' || e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation();
+        var btnInicio = document.getElementById('nm-blq-btn-inicio');
+        if (btnInicio) btnInicio.focus();
+      }
+      return;
+    }
+
+    if (e.key !== 'Escape') return;
+
+    var saveModal = document.getElementById('nm-modal-guardado');
+    if (saveModal && saveModal.style.display === 'flex') {
+      if (saveModal.dataset.estado === 'ok') nmCerrarGuardadoYVolver();
+      return;
+    }
+
+    var calModal = document.getElementById('nm-modal-calendario');
+    if (calModal && calModal.style.display === 'flex') {
+      nmCerrarModalCalendarioNota();
+      return;
+    }
+
+    var overlay = document.getElementById('nm-overlay');
+    if (overlay && overlay.style.display === 'flex') {
+      nmCerrarEditorNotas();
+    }
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', iniciarObservadorBoton_);
+  } else {
+    iniciarObservadorBoton_();
+  }
+})();
+
+// === VALIDAR BLOQUEO UTP AL MOMENTO DE ABRIR (SOLO PARA BOTÓN INYECTADO ANTIGUO) ===
+document.addEventListener('click', function(e) {
+  const btn = e.target && e.target.closest ? e.target.closest('#btn-abrir-notas-doc') : null;
+  if (!btn) return;
+
+  if (btn.dataset.nmSkipBloqCheck === '1') {
+    btn.dataset.nmSkipBloqCheck = '';
+    return;
+  }
+
+  const asigRef = (typeof window._nmAsigActual !== 'undefined' && window._nmAsigActual)
+    ? window._nmAsigActual
+    : (typeof asigActualDocente !== 'undefined' ? asigActualDocente : null);
+  if (!asigRef || !asigRef.curso) return;
+
+  e.preventDefault();
+  e.stopPropagation();
+  e.stopImmediatePropagation();
+
+  if (btn.dataset.nmVerificandoBloq === '1') return;
+  btn.dataset.nmVerificandoBloq = '1';
+
+  const htmlOriginal = btn.innerHTML;
+  btn.disabled = true;
+  btn.textContent = '⏳ Verificando acceso…';
+
+  function restaurarBoton() {
+    btn.disabled = false;
+    btn.dataset.nmVerificandoBloq = '';
+    btn.innerHTML = htmlOriginal;
+  }
+
+  function continuarApertura() {
+    restaurarBoton();
+    btn.dataset.nmSkipBloqCheck = '1';
+    btn.click();
+  }
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      if (res && res.bloqueado) {
+        restaurarBoton();
+        if (typeof window.nmMostrarBloqueadoUTP === 'function') {
+          window.nmMostrarBloqueadoUTP(res.mensaje);
+        } else {
+          alert(res.mensaje || 'Bloqueado por UTP.');
+        }
+        return;
+      }
+      continuarApertura();
+    })
+    .withFailureHandler(function(err) {
+      if (typeof window.nmEsErrorBloqueoUTP_ === 'function' && window.nmEsErrorBloqueoUTP_(err)) {
+        restaurarBoton();
+        window.nmMostrarBloqueadoUTP(err);
+        return;
+      }
+      continuarApertura();
+    })
+    .verificarBloqueoNotas(asigRef.curso, asigRef.asignatura);
+}, true);
+</script>
+  
+  <!-- MODAL DETALLE HOJA CASO (DOCENTES) -->
 <div id="modal-detalle-acc-doc" class="modal-backdrop" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,.58); align-items:center; justify-content:center; padding:18px; z-index:300;">
   <div style="background:#fff; border-radius:18px; width:100%; max-width:780px; max-height:90vh; overflow:auto; padding:22px; box-shadow:0 24px 60px rgba(0,0,0,.28);">
     <div id="hoja-acc-doc-contenido"></div>
@@ -3047,5 +6038,6 @@ function imprimirAccDoc() {
     </div>
   </div>
 </div>
+<script src="mejoras.js"></script>
 </body>
 </html>
